@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* StudyQuest light/dark design tokens.
+   Theme strategy: class-based dark mode with a "system" preference that
+   resolves via matchMedia and applies/removes the `dark` class on <html>.
+   Values chosen for WCAG AA contrast in both themes. */
+:root {
+  --color-background: #f8fafc;
+  --color-foreground: #0f172a;
+  --color-card: #ffffff;
+  --color-card-foreground: #0f172a;
+  --color-primary: #4f46e5;
+  --color-primary-foreground: #ffffff;
+  --color-muted: #e2e8f0;
+  --color-muted-foreground: #475569;
+  --color-border: #e2e8f0;
+  --color-accent: #06b6d4;
+  --color-accent-foreground: #083344;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+}
+
+.dark {
+  --color-background: #0b1120;
+  --color-foreground: #f1f5f9;
+  --color-card: #111a2e;
+  --color-card-foreground: #f1f5f9;
+  --color-primary: #818cf8;
+  --color-primary-foreground: #0b1120;
+  --color-muted: #1e293b;
+  --color-muted-foreground: #94a3b8;
+  --color-border: #1e293b;
+  --color-accent: #22d3ee;
+  --color-accent-foreground: #083344;
+}
+
+@layer base {
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}

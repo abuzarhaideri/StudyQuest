@@ -1,0 +1,36 @@
+{
+  "name": "studyquest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StudyQuest — local-first study tracking PWA (monorepo root)",
+  "type": "module",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/shared"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p apps/api && tsc --noEmit -p apps/web && tsc --noEmit -p tsconfig.tests.json",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:unit:integration": "vitest run",
+    "test:e2e": "playwright test",
+    "build": "npm run build --workspace @studyquest/web"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^9.1.2",
+    "fake-indexeddb": "^6.2.9",
+    "prettier": "^3.10.2",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^3.2.7"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

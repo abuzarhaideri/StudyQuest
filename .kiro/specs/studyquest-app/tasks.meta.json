@@ -1,0 +1,77 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create monorepo scaffold: root `package.json` with npm workspaces (`apps/web`, `apps/api`, `packages/shared`), `apps/web`, `apps/api`, `packages/shared`, `database/migrations`, `tests/{unit,integration,e2e}`, `docs/`, `.gitignore`, `.env.example` (API base URL placeholder, no secrets). Files: root `package.json`, `tsconfig.base.json` (strict, no `any`). _Requirements: 13.2, 13.11_ — done when `npm install` and `tsc --noEmit` succeed at the scaffold level.": [
+      {
+        "executionId": "194c6f03-4c7c-4baf-bf1b-fa12b44ff658",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581284504
+      },
+      {
+        "executionId": "a5d4b338-f5be-498c-bc00-f82c8f26f04e",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581311810
+      },
+      {
+        "executionId": "a5d4b338-f5be-498c-bc00-f82c8f26f04e",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581400595
+      }
+    ],
+    "1.2 Configure Next.js + TypeScript + Tailwind in `apps/web` (App Router, `src/` layout per structure steering, strict TS, Tailwind with light/dark tokens). Files: `apps/web/{package.json,next.config.ts,tailwind.config.ts,tsconfig.json}`. _Requirements: 13.2, 13.8_ — done when `npm run build` in `apps/web` produces a clean production build.": [
+      {
+        "executionId": "1a9654b4-20c4-45dc-bba9-ff31e86b0280",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581484680
+      },
+      {
+        "executionId": "1a9654b4-20c4-45dc-bba9-ff31e86b0280",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581584700
+      }
+    ],
+    "1.3 Create shared package `packages/shared`: `constants/` (`QUALIFYING_MINUTES=360`, `XP_PER_QUALIFYING_DAY=10`, `STREAK_BONUS_XP=50`, `STREAK_BONUS_INTERVAL_DAYS=7`, `TIMER_PRESETS=[30,45,60,90]`), `types/` (DTOs, leaderboard entry, daily summary), `schemas/` (Zod request schemas incl. `DailySummaryRequest` — no `xp`/`streak` fields). Files: `packages/shared/src/**`. _Requirements: 8.6, 9.1, 13.3, 14.7_ — done when both apps import it and `tsc` passes.": [
+      {
+        "executionId": "0c1b00b8-60a6-4fdf-b1f9-df978e4da7e9",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581649144
+      },
+      {
+        "executionId": "0c1b00b8-60a6-4fdf-b1f9-df978e4da7e9",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581786456
+      }
+    ],
+    "1.4 Set up Vitest, Playwright and lint/format tooling: root `vitest.config.ts`, `playwright.config.ts`, ESLint + Prettier configs, npm scripts (`lint`, `typecheck`, `test:unit`, `test:e2e`, `build`). Files: root configs, `tests/{unit,integration,e2e}` with one smoke test each. _Requirements: 13.2, 16.6_ — done when `npm run lint && npm run typecheck && npm run test:unit` all pass on the smoke tests.": [
+      {
+        "executionId": "4cec2306-8600-456d-a6f2-10777965d5d2",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796581915586
+      },
+      {
+        "executionId": "4cec2306-8600-456d-a6f2-10777965d5d2",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796582139964
+      }
+    ],
+    "1.5 Verify and record the Cloudflare Next.js hosting route (checks `@opennextjs/cloudflare` vs `@cloudflare/next-on-pages` compatibility with the pinned Next.js version; record choice and fallback in `docs/DEPLOYMENT.md` skeleton). **[manual-assisted]** — done when the adapter choice is documented with the version matrix consulted. _Requirements: 13.11, structure §12_": [
+      {
+        "executionId": "5367cd40-c4c6-4454-886c-8112232d9972",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796582312962
+      },
+      {
+        "executionId": "5367cd40-c4c6-4454-886c-8112232d9972",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796582459306
+      }
+    ],
+    "2.1 Initialize Dexie in `apps/web/src/lib/db/` (database init, version-1 schema: subjects, topics, sessions, exams, preferences, timerState, syncQueue with the exact indexes from design §3.1). Files: `lib/db/{db.ts,schema.ts}`. _Requirements: 3.1, 4.1, 4.4, 14.1_ — done when a fresh open creates all stores and the Dexie version check passes.": [
+      {
+        "executionId": "e5d87b20-53e5-476e-bf4b-8c19f75df091",
+        "chatSessionId": "sess_3f3b9926-d10a-4988-aaa8-1bd0252eb8f1",
+        "timestamp": 1796583809491
+      }
+    ]
+  }
+}
