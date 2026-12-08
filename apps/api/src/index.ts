@@ -1,44 +1,43 @@
 /**
- * StudyQuest API — Hono app on Cloudflare Workers.
- * Scaffolded in task 1.1; middleware, routes and services arrive in Phase 5.
+ * StudyQuest API — Hono app on Cloudflare Workers (task 5.1).
+ *
+ * Middleware chain: CORS → CSRF → global error handler.
+ * Routes: /health (public), /v1 (authenticated, future routes).
+ *
+ * Requirements: 13.3–13.6, 15.1.
+ * Design: §Backend structure, §Security Design, §API Contracts.
+ *
+ * Security invariants upheld here:
+ *   1. ALLOWED_ORIGINS read from env — never hardcoded.
+ *   2. CSRF check on all mutating methods.
+ *   3. SESSION_SECRET only used server-side, never sent to client.
+ *   4. No SQL string interpolation — all SQL goes through utils/sql.ts.
+ *   5. Health route returns 503 when DB binding is absent (fail-closed).
  */
-import {
-  API_BASE_PATH,
-  MAX_DAILY_MINUTES,
-  MAX_SUMMARY_SUBMISSIONS_PER_UTC_DAY,
-  type DailySummary,
-  type LeaderboardEntry,
-} from '@studyquest/shared';
+import { Hono } from 'hono';
+import { corsMiddleware } from './middleware/cors.ts';
+import { csrfMiddleware } from './middleware/csrf.ts';
+import { globalErrorHandler } from './middleware/errorHandler.ts';
+import { healthRouter } from './routes/health.ts';
+import type { Env } from './types/env.ts';
 
-export const API_WORKER_NAME = 'studyquest-api';
+const app = new Hono<{ Bindings: Env }>();
 
-/** Shared contract constants referenced by the future route handlers. */
-export const SUMMARY_LIMITS = {
-  maxMinutes: MAX_DAILY_MINUTES,
-  maxSubmissionsPerUtcDay: MAX_SUMMARY_SUBMISSIONS_PER_UTC_DAY,
-} as const;
+// Global middleware — order matters: CORS before CSRF so preflight
+// OPTIONS requests can be answered before the CSRF check runs.
+app.use('*', corsMiddleware);
+app.use('*', csrfMiddleware);
 
-export const API_ROUTES_BASE = API_BASE_PATH;
+// Global error handler — catches unhandled throws from routes/middleware.
+app.onError(globalErrorHandler);
 
-/**
- * Public-only serializer for leaderboard rows (9.3, 14.5).
- * Placeholder until Phase 6; proves the shared types compile in the Worker.
- */
-export function toLeaderboardEntry(row: {
-  rank: number;
-  displayName: string;
-  username: string;
-  xp: number;
-  currentStreak: number;
-}): LeaderboardEntry {
-  return {
-    rank: row.rank,
-    displayName: row.displayName,
-    username: row.username,
-    xp: row.xp,
-    currentStreak: row.currentStreak,
-  };
-}
+// Public routes.
+app.route('/health', healthRouter);
 
-/** Shape of the only study-derived payload ever accepted (8.6, 14.3). */
-export type IncomingDailySummary = DailySummary;
+// /v1 — authenticated feature routes (tasks 5.3+).
+// Mounted here so the prefix is established; routes added per task.
+const v1 = new Hono<{ Bindings: Env }>();
+app.route('/v1', v1);
+
+// Cloudflare Workers default export.
+export default { fetch: app.fetch };

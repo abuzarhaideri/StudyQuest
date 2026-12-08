@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import '@/styles/globals.css';
+import { AppNav } from '@/components/layout/AppNav';
 
 export const metadata: Metadata = {
   title: 'StudyQuest',
@@ -20,7 +21,10 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body>{children}</body>
+      <body>
+        <AppNav />
+        <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
+      </body>
     </html>
   );
 }

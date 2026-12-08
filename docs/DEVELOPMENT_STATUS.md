@@ -1,6 +1,6 @@
 # Development Status — StudyQuest
 
-## Current Phase: 1 — Project Foundation
+## Current Phase: 2 — Local Database (complete; Phase 3 next)
 
 ### Completed
 
@@ -88,4 +88,244 @@
 
 ### Next
 
-- 2.1 Dexie local database initialization
+- Phase 2 (local database) — completed below.
+
+## Phase 2 — Local Database (complete)
+
+All Phase 2 tasks (2.1–2.6) were implemented and verified as one approved batch.
+All personal study records remain exclusively in IndexedDB; the sync queue stores
+only `{dayLocal, tz, minutes}` plus delivery bookkeeping (privacy boundary held).
+
+### Completed
+
+- **Task 2.1 — Dexie initialization and version-1 schema** (Requirements 3.1, 4.1, 4.4, 14.1)
+  - `apps/web/src/lib/db/schema.ts`: record types (`Subject`, `Topic` with four independent checkpoints, `StudySession`, `Exam`, `Preferences`, `TimerState`, `SyncQueueRecord`) and `SCHEMA_V1` with the exact design §3.1 store strings (`&name` unique subject names, `&[subjectId+name]` compound-unique topics, `[dayLocal+subjectId]` session compound index).
+  - `apps/web/src/lib/db/db.ts`: `StudyQuestDatabase extends Dexie`, version 1, injectable IndexedDB options for tests, `openDatabase()` helper, lazy `getDb()` production singleton (no IndexedDB touch at import time, SSR-safe).
+  - Supporting modules: `dayKey.ts` (timezone-aware `localDayOf`, `todayLocal`, day-key validation; `TimezoneValidationError` is a `RepositoryError` with code `VALIDATION`), `errors.ts` (typed `RepositoryError` with codes, `DuplicateNameError`, `SessionOverlapError`), `index.ts` barrel so components never touch Dexie directly.
+  - Dependencies added: `dexie@^4.4.7`, `date-fns@^4` (apps/web), `fake-indexeddb@^6` (root dev).
+
+- **Task 2.2 — Migration path tests + seed/upgrade helpers** (Requirement 16.2)
+  - `tests/integration/db-migrations.test.ts` (5 tests): fresh (v0, absent) DB opens at verno 1 with all seven stores; live index verification (`&name` and `&[subjectId+name]` uniqueness, `[dayLocal+subjectId]` query); seeded data survives close/reopen; legacy-layout → upgraded-schema drill where the upgrade transaction derives missing immutable `tz`/`dayLocal` fields and post-upgrade repositories write fresh records.
+  - `apps/web/src/lib/db/seed.ts`: `seedDatabase()` helper; `tests/integration/helpers/testDb.ts`: uniquely-named fake-indexeddb databases and reopen helper.
+
+- **Task 2.3 — SessionRepo** (Requirements 3.1, 3.3–3.6, 3.8)
+  - `apps/web/src/lib/db/sessions.ts`: `addSession` (derives and immutably stores `tz`/`dayLocal` per Day Identity Policy; validates duration > 0, ISO start, subject/topic existence and topic∈subject), `updateSession` (re-derives day key only on deliberate start-time edits, auto-snapshots names before nulling refs, re-checks overlap excluding self), `removeSession`, `sessionsByDay`, `sessionsByRange` (inclusive day bounds + subject filter), `findConflicts` (UTC-interval overlap; touching intervals are not conflicts). All writes are Dexie `rw` transactions.
+
+- **Task 2.4 — SubjectRepo / TopicRepo with deletion policy** (Requirements 4.1–4.3, 4.9, 4.10)
+  - `subjects.ts`: `addSubject` (empty/whitespace, hex-color and duplicate-name rejection), `updateSubject` (rename with duplicate guard), `deleteSubjectWithSnapshots` — one transaction: snapshot each topic's name onto its sessions, snapshot subject name onto its sessions, null all refs, detach exams (with snapshot) and live timer refs, delete topics then subject. Sessions are never deleted.
+  - `topics.ts`: `addTopic` (per-subject unique name), `updateTopic` (name/note), `toggleCheckpoint` (single independent flag), `deleteTopicWithSnapshots` (snapshot + null refs on affected sessions, subject and siblings intact), `checkpointRatios` (per-checkpoint and overall completion, 4.8).
+
+- **Task 2.5 — Exam / Preferences / TimerState / SyncQueue repos** (Requirements 6.1, 11.1, 11.3, 8.6, 15.4)
+  - `exams.ts`: future real-calendar-date validation (date-fns `isValid` + strict `YYYY-MM-DD`), add/update/remove, `upcomingExams` vs `pastExams` split (6.4 — past exams kept, never auto-deleted), auto-snapshot on subject detach.
+  - `preferences.ts`: default singleton (`system`/30/null), validated patches (theme ∈ {light,dark,system}, timer ∈ presets, IANA tz check).
+  - `timerState.ts`: timestamp-based singleton (start/pausedAt/targetEnd/completedSessionId), ISO normalization on patch, structural validation; corrupt records are discarded (removed, `get` returns null) instead of producing a bogus session (15.6).
+  - `syncQueue.ts`: keyed by local day; entries contain ONLY `{dayLocal, tz, minutes}` + `{status, syncedAt, attempts}`; minutes strictly 0–1440 integer; correction of a synced day re-pends it (8.8); `markSynced`, `recordAttempt`, `removeEntry`, `clearSynced`.
+
+- **Task 2.6 — Full local-persistence integration suite** (Requirements 3.6, 15.5, 16.2)
+  - `tests/integration/db-repositories.test.ts` (26 tests): create/update/delete cycles for every repository; immutable `tz`/`dayLocal` (Asia/Karachi midnight-crossing case: 20:30Z → day 2024-01-16); overlap rejection with conflicting session id; touching intervals accepted; deletion-policy tests (history preserved, name snapshots, null refs, subject/topic/exam/timer detachment, sibling survival); exam date validation incl. `2020-02-30`; preferences validation; corrupt timer record discard; sync-queue field-set and upsert/correction/attempt flows; quota-failure propagation (never swallowed) and mid-transaction failure rollback (no partial writes).
+
+### Verification Results (Phase 2, run 2025-01 build)
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `npm run lint` | pass — 0 problems |
+| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
+| Unit tests | `npm run test:unit` | pass — 5/5 |
+| Integration tests | `npm run test:integration` | pass — 35/35 (db-migrations 5, db-repositories 26, shared-schemas 4) |
+| Full vitest run | `npx vitest run` | pass — 40/40, no unhandled rejections |
+| Web production build | `npm run build` | pass — exit 0, static routes `/` and `/_not-found` |
+
+No Cloudflare resources created or deployed. No D1 migrations touched (Phase 5+).
+
+### Next
+
+- 3.1 Pure calculation modules (intervals, daily totals, day policy)
+
+## Phase 3–4 Calculation & Timer Batch (Tasks 3.1, 3.2, 4.1, 4.2 — complete)
+
+All four tasks were implemented and verified as one approved batch.
+All modules are pure (no Dexie, no browser APIs in the calculation files).
+Only `timerReducer.ts` has an I/O layer (`persistTimerState` / `restoreTimerState`)
+that delegates exclusively to `lib/db/timerState.ts`.
+
+### Completed
+
+- **Task 3.1 — Pure calculation modules** (Requirements 3.3, 3.10, 3.11, 3.12)
+  - `apps/web/src/lib/calculations/intervals.ts`: `mergedIntervals(intervals): Interval[]` — sorts, sweeps and merges overlapping `[startMs, endMs)` intervals; zero-length / inverted intervals are dropped; pure, no mutations.
+  - `apps/web/src/lib/calculations/dayPolicy.ts`: `localDayOf(utcMs, tz): string` (YYYY-MM-DD via `Intl.DateTimeFormat`), `dayStartUtcMs` / `dayEndUtcMs` (binary-search to find true UTC-ms of local midnight), `nextDayKey` (UTC-safe +1 day arithmetic), `daysAdjacent(dayA, tzA, dayB, tzB): boolean` (Day Identity Policy rule 3: `startUtc(B, tzB) <= endUtc(A, tzA)`).
+  - `apps/web/src/lib/calculations/dailyTotals.ts`: `fragments(session): DayFragment[]` (splits one session at local-midnight boundaries in its stored tz; sum of fragment minutes == session duration); `dailyTotals(sessions, tz?): Map<dayKey, minutes>` (merge overlapping UTC intervals first, then split at midnights — de-overlapped, no minute counted twice).
+
+- **Task 4.1 — Qualifying-day and XP modules** (Requirements 8.1, 8.2)
+  - `apps/web/src/lib/calculations/qualifyingDays.ts`: `isQualifyingDay(minutes): boolean` (>= QUALIFYING_MINUTES = 360), `qualifyingDaysFromHistory(map): Set<dayKey>`.
+  - `apps/web/src/lib/calculations/xp.ts`: `xpForDay(minutes): 0 | 10`, `totalXpForHistory(map, streakBonuses): number`.
+
+- **Task 4.2 — Streak calculation module** (Requirements 8.3–8.5, 8.13)
+  - `apps/web/src/lib/calculations/streaks.ts`: `computeStreaks(qualifyingDays, referenceDay): { current, longest, milestoneBonus }`.
+    - `current`: backward walk from referenceDay through consecutive qualifying days.
+    - `longest`: scans all runs across full history via sorted key enumeration (never derived from `current`).
+    - `milestoneBonus`: `floor(current / 7) * 50`.
+    - Two keys are consecutive iff the second equals `nextCalendarDay(first)` (UTC arithmetic, no host timezone interference).
+
+- **Task 3.2 — Focus-timer pure reducer and persistence path** (Requirements 5.1–5.8)
+  - `apps/web/src/features/focus/timerReducer.ts`:
+    - `TimerState` shape: `{ status, presetMinutes, startedAt, pausedAt, totalPausedMs, targetEndMs }`.
+    - Actions: `START(preset, nowMs)`, `PAUSE(nowMs)`, `RESUME(nowMs)`, `RESET`, `COMPLETE(nowMs)`, `RESTORE(savedState)`.
+    - `START`: computes `targetEndMs = nowMs + preset * 60_000`.
+    - `RESUME`: extends `targetEndMs` by the pause duration, preserving remaining time exactly.
+    - `COMPLETE`: no-op on already-completed state (exactly-once guarantee).
+    - `RESET`: returns `IDLE_STATE`.
+    - `RESTORE`: validates shape; discards corrupt records (returns idle) — Requirement 15.6.
+    - Selectors: `remainingMs(state, nowMs)` (clamped ≥ 0; frozen at `pausedAt` during pause), `isTimerExpired(state, nowMs)`.
+    - Persistence: `persistTimerState(state, repo)` / `restoreTimerState(repo)` delegate to `lib/db/timerState.ts`; idle/completed states clear the DB record; corrupt DB records return idle.
+
+- **fast-check installed** as root dev dependency (required for property tests in this batch and later tasks).
+
+### Tests Created
+
+| File | Tests | Property tests |
+|---|---|---|
+| `tests/unit/calculations/intervals.test.ts` | 13 | 4 property runs (200 runs each) |
+| `tests/unit/calculations/dailyTotals.test.ts` | 14 | 4 property runs (Property 6a–d) |
+| `tests/unit/calculations/qualifyingDays.test.ts` | 18 | 3 property runs (Properties 1 & 2) |
+| `tests/unit/calculations/streaks.test.ts` | 21 | 4 property runs (Properties 3, 4, 5) |
+| `tests/unit/calculations/timerReducer.test.ts` | 29 | 3 property runs (Properties 7 & 8) |
+
+### Verification Results (Phase 3–4 batch)
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `npm run lint` | pass — 0 problems |
+| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
+| Unit tests | `npm run test:unit` | pass — **100/100** (95 new + 5 existing) |
+| Integration tests | `npm run test:integration` | pass — 35/35 (unchanged, no regressions) |
+| Web production build | `npm run build` | pass — exit 0 |
+
+Each fast-check property ran ≥ 200 iterations. No test was reported as passing without execution.
+
+### Next
+
+- Phase 3 continuation: calculation modules for subject progress, analytics, CSV export (tasks 3.3–3.5).
+
+## Tasks 3.3 & 3.4 — Session UI + Subject/Topic UI (complete)
+
+### Completed
+
+- **Task 3.3 — Manual session entry UI + session list** (Requirements 3.1, 3.2, 3.5, 3.8)
+  - `apps/web/src/app/sessions/page.tsx` — Next.js App Router route (static shell).
+  - `apps/web/src/features/study/hooks/useSessions.ts` — Dexie-backed hook: `add`, `update`, `remove`, `reload`; re-fetches after each mutation; loads subjects for dropdown.
+  - `apps/web/src/features/study/SessionForm.tsx` — fields: date (YYYY-MM-DD, defaults to today), start time, end time, subject dropdown, notes. Validates: end > start, no future end time, real calendar date, UTC overlap check via `findConflicts` (conflict message names the conflicting session's time range). Day Identity Policy: `tz`/`dayLocal` stored immutably at insert; never re-derived on edit. Edit mode pre-fills from existing session.
+  - `apps/web/src/features/study/SessionList.tsx` — most-recent-first list; date filter + subject filter with clear; inline edit (opens `SessionForm` in edit mode); inline delete with brief confirm strip; empty-state; loading/error states.
+  - `apps/web/src/features/study/SessionsView.tsx` — composes hook + form + list.
+
+- **Task 3.4 — Subject and topic management UI** (Requirements 4.1–4.4, 4.7, 4.9)
+  - `apps/web/src/app/subjects/page.tsx` — route for subject list.
+  - `apps/web/src/app/subjects/[id]/page.tsx` — route for subject detail.
+  - `apps/web/src/features/subjects/hooks/useSubjects.ts` — Dexie-backed hook: `add`, `update`, `remove` (via `deleteSubjectWithSnapshots`); loading/empty/error states.
+  - `apps/web/src/features/subjects/hooks/useTopics.ts` — hook for topics by subjectId: `add`, `update`, `remove` (via `deleteTopicWithSnapshots`), `toggle` (checkpoint); also fetches checkpoint ratios.
+  - `apps/web/src/features/subjects/SubjectList.tsx` — inline add, inline rename, delete with `ConfirmDialog`; topic-count per subject; link to detail.
+  - `apps/web/src/features/subjects/SubjectDetail.tsx` — editable subject name, topic list with add/edit/delete, four independent checkpoint toggle buttons (aria-pressed), progress bar; `ConfirmDialog` on topic delete.
+  - `apps/web/src/features/subjects/SubjectsView.tsx` / `SubjectDetailView.tsx` — page-level client wrappers.
+  - `apps/web/src/components/ui/ConfirmDialog.tsx` — modal dialog, keyboard-navigable (Escape closes, focus trap).
+  - `apps/web/src/components/layout/AppNav.tsx` — sticky top nav with Home, Sessions, Subjects links; active state.
+  - `apps/web/src/app/layout.tsx` — updated to include `AppNav` and `<main>` wrapper.
+  - `DuplicateNameError` and `SessionOverlapError` caught and surfaced as inline messages throughout.
+  - Tailwind CSS, Lucide React, light/dark tokens, responsive, accessible.
+
+- **Integration tests** `tests/integration/subjects-topics-sessions.test.ts` (19 new tests):
+  - Session CRUD and overlap detection.
+  - Subject/topic CRUD with duplicate-name rejection.
+  - `deleteSubjectWithSnapshots`: snapshot names, FK nulled, unrelated sessions untouched, detached sessions remain queryable.
+  - `deleteTopicWithSnapshots`: subject and siblings intact, FK null + snapshot on session.
+
+- **E2e tests**:
+  - `tests/e2e/sessions.spec.ts` (2 tests): navigate to Sessions page; create → verify → edit → delete a session.
+  - `tests/e2e/subjects.spec.ts` (2 tests): navigate to Subjects page; create subject → detail → create topic → delete subject via dialog.
+
+### Verification Results (Tasks 3.3 & 3.4)
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `npm run lint` | pass — 0 problems |
+| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
+| Unit tests | `npm run test:unit` | pass — 100/100 (no regressions) |
+| Integration tests | `npm run test:integration` | pass — **54/54** (19 new + 35 existing) |
+| Web production build | `npm run build` | pass — exit 0; routes: `/`, `/_not-found`, `/sessions`, `/subjects`, `/subjects/[id]` |
+| E2e tests | `npm run test:e2e` | pass — **5/5** (1 existing home-page + 2 sessions + 2 subjects) |
+
+No Cloudflare resources created or deployed. No D1 migrations added.
+
+## Tasks 3.5, 3.6, 3.7 — Checkpoint UI, Focus Timer UI, Exam Management UI (complete)
+
+### Completed
+
+- **Task 3.5 — Checkpoint UI** (Requirements 4.5, 4.6, 4.8)
+  - `apps/web/src/features/subjects/checkpoints/CheckpointToggles.tsx` — four named toggle buttons (`aria-pressed`, keyboard-accessible), each calling `toggleCheckpoint` on click; reflects current state from topic record. Already implemented.
+  - `apps/web/src/features/subjects/SubjectDetail.tsx` — checkpoints integrated into each topic row; per-subject progress bar and per-checkpoint fraction display (X/Y). Already implemented.
+  - `apps/web/src/components/layout/AppNav.tsx` — updated with "Focus" and "Exams" nav items (also serves tasks 3.6 and 3.7).
+  - `tests/integration/checkpoints.test.ts` — Property 10 fast-check integration test (≥100 runs): for any topic with any initial state, toggling checkpoint K changes only K; all others identical. Already implemented; fixed one TypeScript diagnostic (message arg position).
+  - `tests/e2e/checkpoints.spec.ts` — toggle each checkpoint, verify independence after each toggle; multiple-checkpoints-set scenario.
+
+- **Task 3.6 — Focus Timer UI** (Requirements 5.1–5.8)
+  - `apps/web/src/features/focus/TimerView.tsx` — idle/running/paused/completed states, timestamp-based countdown (targetEndMs - Date.now()), preset selector, Pause/Resume/Reset/Start New. Already implemented.
+  - `apps/web/src/features/focus/hooks/useTimer.ts` — `useReducer` wrapping `timerReducer`; persists state on START/PAUSE/RESUME; restores on mount (expired states immediately complete and create one session); exactly-once session creation ref guard; removed unused `SESSION_GUARD_KEY` constant and stale `eslint-disable-next-line` comment causing lint error.
+  - `apps/web/src/app/focus/page.tsx` — Next.js App Router route. Already implemented.
+  - `tests/e2e/focus-timer.spec.ts` — navigate via AppNav; start→pause→resume→reset cycle; reload mid-run with remaining-time comparison.
+  - `tests/integration/timer-completion.test.ts` — expired timer integration proof (Requirements 5.6, 5.7): persists a past-targetEndUtc state, verifies `isTimerExpired` detects it, verifies exactly one session created, verifies duplicate guard prevents second session.
+
+- **Task 3.7 — Exam Management UI** (Requirements 6.1–6.6)
+  - `apps/web/src/features/exams/ExamList.tsx` — two sections (Upcoming / Past); days-until countdown (date-fns `differenceInCalendarDays`); edit + ConfirmDialog delete per exam; visually muted past exams; empty state per section.
+  - `apps/web/src/features/exams/ExamsView.tsx` — page-level client wrapper composing `useExams`, `ExamForm`, `ExamList`; loads subjects for the dropdown.
+  - `apps/web/src/app/exams/page.tsx` — Next.js App Router route.
+  - `apps/web/src/features/exams/ExamForm.tsx` — existing form; removed unused `emptyInput` function (TypeScript diagnostic).
+  - `apps/web/src/features/exams/hooks/useExams.ts` — load/add/update/remove; upcoming/past split. Already implemented.
+  - `tests/e2e/exams.spec.ts` — navigate; create with future date → verify in Upcoming → edit → delete → verify gone; past-date rejection test.
+
+### Verification Results (Tasks 3.5, 3.6, 3.7)
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `npm run lint` | pass — 0 problems |
+| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
+| Unit tests | `npm run test:unit` | pass — **100/100** (no regressions) |
+| Integration tests | `npm run test:integration` | pass — **64/64** (5 new timer-completion + 59 existing) |
+| Web production build | `npm run build` | pass — exit 0; routes: `/`, `/_not-found`, `/exams`, `/focus`, `/sessions`, `/subjects`, `/subjects/[id]` |
+| E2e tests | `npm run test:e2e` | pass — **13/13** (4 new: checkpoints×2, focus×3, exams×3; 5 existing) |
+
+Property 10 (checkpoint independence) validated with ≥100 fast-check runs (5/5 property test cases pass).  
+Timer expired-session creation (Requirements 5.6, 5.7) covered by integration test with mocked time rather than a 30-minute e2e wait.
+
+No Cloudflare resources created or deployed. No D1 migrations added.
+
+## Tasks 3.8, 4.3, 4.4, 4.5 — Completed
+
+### 3.8 — Dashboard
+- `features/dashboard/DashboardView.tsx`, `features/dashboard/hooks/useDashboard.ts`
+- `app/page.tsx` — replaced placeholder with full dashboard
+- Today's minutes progress, 7-day bar chart (Recharts), streak, XP, next exam card
+- Loading/empty/error states; recomputes from full history
+
+### 4.3 — Sync-queue computation
+- `lib/calculations/syncSummary.ts` — `computeSyncEntries` (pure, midnight-split, no extra fields)
+- `features/gamification/hooks/useSyncQueue.ts` — enqueue hook
+- `tests/unit/calculations/syncSummary.test.ts` — midnight split, overlap-once, field-only, cap/sanity
+
+### 4.4 — Analytics views
+- `features/analytics/AnalyticsView.tsx`, `features/analytics/hooks/useAnalytics.ts`
+- `components/charts/DailyStudyChart.tsx`, `WeeklyStudyChart.tsx`, `SubjectMinutesChart.tsx` (Recharts)
+- `app/analytics/page.tsx` — route `/analytics`
+- Date range selector (7d/30d/90d/all), daily/weekly/subject charts, sanity flags, empty states
+
+### 4.5 — CSV export
+- `lib/calculations/csvExport.ts` — `exportSessionsToCsv` + `downloadCsv` (browser-only)
+- Proper CSV escaping (commas, quotes, newlines); documented column schema
+- `tests/unit/calculations/csvExport.test.ts` — Property 13 round-trip (≥100 fast-check runs) + edge cases
+
+### Verification
+| Check | Result |
+|---|---|
+| lint | ✅ 0 problems |
+| typecheck | ✅ |
+| test:unit | ✅ 134/134 |
+| test:integration | ✅ 64/64 |
+| build | ✅ routes: /, /analytics, /exams, /focus, /sessions, /subjects, /subjects/[id] |
+| test:e2e | ✅ 21/21 |
