@@ -1,30 +1,40 @@
+import type { D1Database, RateLimit } from '@cloudflare/workers-types/experimental';
+import type { Account } from '@studyquest/shared';
+
 /**
- * Cloudflare Worker bindings and environment variable types.
- *
- * D1Database and RateLimit are declared globally by @cloudflare/workers-types.
- * We reference them by name so the types resolve at compile time when
- * "types": ["@cloudflare/workers-types/experimental"] is set in tsconfig.
- *
- * SESSION_SECRET and ALLOWED_ORIGINS are plain string environment variables
- * stored in Cloudflare secret config — never committed to source.
+ * Worker bindings. Everything except DB is optional because a misconfigured
+ * deployment really can lack it, and the code must then fail in a defined way.
  */
 export interface Env {
-  /** Cloudflare D1 database binding (design §3.2). */
   DB: D1Database;
+  RL_AUTH?: RateLimit;
+  RL_JOIN?: RateLimit;
+  RL_WRITE?: RateLimit;
+  RL_SYNC?: RateLimit;
+  RL_READ?: RateLimit;
+  /** Signs CSRF tokens. Set with `wrangler secret put SESSION_SECRET`. */
+  SESSION_SECRET?: string;
   /**
-   * Workers Rate Limiting API binding (wrangler.toml: unsafe.bindings ratelimit).
-   * Optional at runtime — rateLimit middleware fails open if unavailable.
+   * Part of every stored password hash. Set with `wrangler secret put PASSWORD_SECRET`
+   * and keep a copy: if it changes or gets lost, nobody can sign in any more.
    */
-  RATE_LIMIT: RateLimit;
+  PASSWORD_SECRET?: string;
   /**
-   * Secret used for CSRF token validation.
-   * Set via `wrangler secret put SESSION_SECRET`; never hardcoded.
+   * Comma-separated exact origins allowed to call the API besides its own, for
+   * development. In production the web app is served from the API's own origin.
    */
-  SESSION_SECRET: string;
-  /**
-   * Comma-separated list of allowed CORS origins, e.g.
-   * "https://studyquest.pages.dev,https://localhost:3000".
-   * Set as a Cloudflare secret or environment variable; never hardcoded.
-   */
-  ALLOWED_ORIGINS: string;
+  ALLOWED_ORIGINS?: string;
+  /** Only the exact value 'development' drops the Secure cookie flag. */
+  ENVIRONMENT?: string;
+}
+
+/** Hono generics for every router in the app. */
+export interface AppEnv {
+  Bindings: Env;
+  Variables: {
+    /** Current UTC epoch ms. Use this instead of Date.now() so tests control time. */
+    now: () => number;
+    /** The signed-in user. Set for every route mounted behind requireAuth. */
+    user: Account;
+  };
 }

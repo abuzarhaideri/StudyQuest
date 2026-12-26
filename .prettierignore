@@ -1,5 +1,8 @@
 node_modules
 .next
+.wrangler
+.claude
+.kiro
 out
 dist
 package-lock.json

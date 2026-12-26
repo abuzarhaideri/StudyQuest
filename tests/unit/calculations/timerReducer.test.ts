@@ -15,6 +15,7 @@ import {
   timerReducer,
   remainingMs,
   isTimerExpired,
+  toTimerState,
   IDLE_STATE,
   type TimerState,
 } from '../../../apps/web/src/features/focus/timerReducer';
@@ -57,7 +58,51 @@ describe('timerReducer — START', () => {
   });
 });
 
+describe('timerReducer — START while a run exists', () => {
+  it('is ignored while running or paused, so no study time is thrown away', () => {
+    const running = startedState(60, NOW);
+    const paused = timerReducer(running, { type: 'PAUSE', nowMs: NOW + 1000 });
+    for (const state of [running, paused]) {
+      expect(timerReducer(state, { type: 'START', preset: 30, nowMs: NOW + 5000 })).toBe(
+        state,
+      );
+    }
+  });
+
+  it('starts a new run once the previous one is completed', () => {
+    const completed = timerReducer(startedState(30), { type: 'COMPLETE', nowMs: NOW });
+    const next = timerReducer(completed, { type: 'START', preset: 45, nowMs: NOW + 1 });
+    expect(next).toMatchObject({
+      status: 'running',
+      presetMinutes: 45,
+      startedAt: NOW + 1,
+    });
+  });
+});
+
 describe('timerReducer — PAUSE / RESUME', () => {
+  it('PAUSE at or after the target end completes the run', () => {
+    const running = startedState(30, NOW);
+    for (const late of [0, 1, 3_600_000]) {
+      const result = timerReducer(running, {
+        type: 'PAUSE',
+        nowMs: NOW + 30 * 60_000 + late,
+      });
+      expect(result).toMatchObject({
+        status: 'completed',
+        targetEndMs: running.targetEndMs,
+      });
+    }
+  });
+
+  it('a clock set back during a pause never shortens the run', () => {
+    const running = startedState(30, NOW);
+    const paused = timerReducer(running, { type: 'PAUSE', nowMs: NOW + 60_000 });
+    const resumed = timerReducer(paused, { type: 'RESUME', nowMs: NOW - 60_000 });
+    expect(resumed.targetEndMs).toBe(running.targetEndMs);
+    expect(resumed.totalPausedMs).toBe(0);
+  });
+
   it('running → paused on PAUSE', () => {
     const running = startedState(60, NOW);
     const paused = timerReducer(running, { type: 'PAUSE', nowMs: NOW + 1000 });
@@ -104,15 +149,24 @@ describe('timerReducer — RESET', () => {
 describe('timerReducer — COMPLETE', () => {
   it('running → completed on COMPLETE', () => {
     const running = startedState(30, NOW);
-    const completed = timerReducer(running, { type: 'COMPLETE', nowMs: NOW + 30 * 60_000 });
+    const completed = timerReducer(running, {
+      type: 'COMPLETE',
+      nowMs: NOW + 30 * 60_000,
+    });
     expect(completed.status).toBe('completed');
   });
 
   it('Property 8: COMPLETE on completed is a no-op (exactly-once)', () => {
     const running = startedState(30, NOW);
-    const completed = timerReducer(running, { type: 'COMPLETE', nowMs: NOW + 30 * 60_000 });
+    const completed = timerReducer(running, {
+      type: 'COMPLETE',
+      nowMs: NOW + 30 * 60_000,
+    });
     // Apply COMPLETE again — should be identical (no mutation).
-    const double = timerReducer(completed, { type: 'COMPLETE', nowMs: NOW + 31 * 60_000 });
+    const double = timerReducer(completed, {
+      type: 'COMPLETE',
+      nowMs: NOW + 31 * 60_000,
+    });
     expect(double).toEqual(completed);
     expect(double.status).toBe('completed');
   });
@@ -154,6 +208,50 @@ describe('timerReducer — RESTORE', () => {
     };
     const result = timerReducer(IDLE_STATE, { type: 'RESTORE', savedState: corrupt });
     expect(result.status).toBe('idle');
+  });
+});
+
+describe('toTimerState — stored run to reducer state', () => {
+  it('any pause sequence survives the round trip, including total paused time', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TIMER_PRESETS),
+        fc.array(
+          fc.record({
+            study: fc.integer({ min: 0, max: 5 * 60_000 }),
+            pause: fc.integer({ min: 0, max: 60 * 60_000 }),
+          }),
+          { maxLength: 5 },
+        ),
+        (preset, cycles) => {
+          let state = startedState(preset);
+          let now = NOW;
+          for (const { study, pause } of cycles) {
+            now += study;
+            state = timerReducer(state, { type: 'PAUSE', nowMs: now });
+            now += pause;
+            state = timerReducer(state, { type: 'RESUME', nowMs: now });
+          }
+          const studied = cycles.reduce((sum, c) => sum + c.study, 0);
+          const paused = cycles.reduce((sum, c) => sum + c.pause, 0);
+          const restored = toTimerState({
+            id: 'active',
+            presetMin: preset,
+            startedAtUtc: new Date(state.startedAt!).toISOString(),
+            pausedAtUtc: null,
+            targetEndUtc: new Date(state.targetEndMs!).toISOString(),
+            subjectId: null,
+            topicId: null,
+            completedSessionId: null,
+            updatedAt: '',
+          });
+          expect(restored).toEqual(state);
+          expect(restored.totalPausedMs).toBe(paused);
+          expect(remainingMs(restored, now)).toBe(preset * 60_000 - studied);
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 });
 
@@ -211,7 +309,10 @@ describe('isTimerExpired', () => {
   });
 
   it('false when paused (even if expired)', () => {
-    const paused = timerReducer(startedState(30, NOW), { type: 'PAUSE', nowMs: NOW + 500 });
+    const paused = timerReducer(startedState(30, NOW), {
+      type: 'PAUSE',
+      nowMs: NOW + 500,
+    });
     expect(isTimerExpired(paused, NOW + 999_999)).toBe(false);
   });
 });
@@ -227,7 +328,7 @@ describe('Property 7 — pause+resume preserves remaining time', () => {
       fc.property(
         fc.constantFrom(...TIMER_PRESETS),
         fc.integer({ min: 1000, max: 100_000 }), // time before pause
-        fc.integer({ min: 0, max: 300_000 }),     // pause duration
+        fc.integer({ min: 0, max: 300_000 }), // pause duration
         (preset, timeBeforePause, pauseDuration) => {
           const startMs = NOW;
           const pauseMs = startMs + timeBeforePause;
@@ -312,10 +413,50 @@ describe('Property 8 — COMPLETE is a no-op on completed state', () => {
 
 describe('corrupt record discard (Requirement 15.6)', () => {
   const corruptCases: Array<[string, Partial<TimerState>]> = [
-    ['null targetEndMs in running', { status: 'running', startedAt: NOW, targetEndMs: null, presetMinutes: 30, pausedAt: null, totalPausedMs: 0 }],
-    ['null startedAt in paused', { status: 'paused', startedAt: null, targetEndMs: NOW + 1000, presetMinutes: 30, pausedAt: NOW + 500, totalPausedMs: 0 }],
-    ['non-finite startedAt', { status: 'running', startedAt: NaN, targetEndMs: NOW + 1000, presetMinutes: 30, pausedAt: null, totalPausedMs: 0 }],
-    ['non-finite targetEndMs', { status: 'running', startedAt: NOW, targetEndMs: Infinity, presetMinutes: 30, pausedAt: null, totalPausedMs: 0 }],
+    [
+      'null targetEndMs in running',
+      {
+        status: 'running',
+        startedAt: NOW,
+        targetEndMs: null,
+        presetMinutes: 30,
+        pausedAt: null,
+        totalPausedMs: 0,
+      },
+    ],
+    [
+      'null startedAt in paused',
+      {
+        status: 'paused',
+        startedAt: null,
+        targetEndMs: NOW + 1000,
+        presetMinutes: 30,
+        pausedAt: NOW + 500,
+        totalPausedMs: 0,
+      },
+    ],
+    [
+      'non-finite startedAt',
+      {
+        status: 'running',
+        startedAt: NaN,
+        targetEndMs: NOW + 1000,
+        presetMinutes: 30,
+        pausedAt: null,
+        totalPausedMs: 0,
+      },
+    ],
+    [
+      'non-finite targetEndMs',
+      {
+        status: 'running',
+        startedAt: NOW,
+        targetEndMs: Infinity,
+        presetMinutes: 30,
+        pausedAt: null,
+        totalPausedMs: 0,
+      },
+    ],
   ];
 
   for (const [label, corrupt] of corruptCases) {

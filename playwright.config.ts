@@ -1,21 +1,35 @@
 import { defineConfig } from '@playwright/test';
 
+const port = Number(process.env.E2E_PORT ?? 8788);
+const baseURL = `http://localhost:${port}`;
+
 /**
- * Playwright end-to-end configuration (tech steering §Testing; 16.4).
- * Starts the Next.js dev server for the web app under test.
+ * End-to-end tests run against the site as it is deployed: the exported web app and the
+ * real API in one Worker, with an empty local database (16.4). Nothing leaves the machine.
  */
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 30_000,
   fullyParallel: true,
+  forbidOnly: !!process.env.CI,
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL,
+    trace: 'retain-on-failure',
   },
+  projects: [
+    {
+      name: 'app',
+      testIgnore: 'pwa.spec.ts',
+      // Requests answered by a service worker would bypass the mocked API.
+      use: { serviceWorkers: 'block' },
+    },
+    { name: 'pwa', testMatch: 'pwa.spec.ts' },
+  ],
   webServer: {
-    command: 'npm run dev --workspace @studyquest/web',
-    url: 'http://localhost:3000',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    command: `node tests/e2e/helpers/serve.mjs ${port}`,
+    url: `${baseURL}/health`,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
+    timeout: 240_000,
   },
 });

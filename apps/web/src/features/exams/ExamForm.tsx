@@ -1,59 +1,71 @@
 'use client';
 
-/**
- * ExamForm — create or edit an exam (Requirements 6.1, 6.2, 6.3).
- *
- * Validation rules:
- *  - Title: required, non-empty.
- *  - Date: required; new exams must be a future date (> today).
- *    Existing exams may keep a past date when editing other fields.
- *  - Subject: optional dropdown.
- *  - Notes: optional.
- */
-
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { todayLocal } from '@/lib/db/dayKey';
-import { RepositoryError } from '@/lib/db/errors';
+import { BusyButton } from '@/components/ui/BusyButton';
+import { buttonClass } from '@/components/ui/buttonStyles';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
+import { addDays } from '@studyquest/shared';
+import { isValidDayKey, todayLocal } from '@/lib/db/dayKey';
+import { userMessage } from '@/lib/db/errors';
+import type { ExamInput } from '@/lib/db/exams';
 import type { Exam, Subject } from '@/lib/db/schema';
-import type { ExamInput, ExamPatch } from '@/lib/db/exams';
+
+/** Form result; both snapshot and subject are left out when unchanged. */
+export type ExamFormData = Omit<ExamInput, 'subjectId'> & {
+  subjectId?: string | null;
+  subjectNameSnapshot?: null;
+};
 
 interface ExamFormProps {
   /** Existing exam when editing; undefined when creating. */
   exam?: Exam;
   subjects: Subject[];
-  onSubmit: (data: ExamInput | ExamPatch) => Promise<void>;
+  onSubmit: (data: ExamFormData) => Promise<void>;
   onCancel: () => void;
 }
 
+/** Select value meaning "leave the deleted subject as recorded". */
+const DETACHED = 'detached';
+
+/**
+ * Creates or edits an exam (Requirements 6.1-6.3). The date must be in the
+ * future, except that an exam which already took place keeps its own date.
+ */
 export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) {
   const isEditing = exam !== undefined;
+  const initialSubject = exam?.subjectId ?? (exam?.subjectNameSnapshot ? DETACHED : '');
 
   const [title, setTitle] = useState(exam?.title ?? '');
   const [date, setDate] = useState(exam?.examDateLocal ?? '');
-  const [subjectId, setSubjectId] = useState<string | null>(exam?.subjectId ?? null);
+  const [subjectId, setSubjectId] = useState(initialSubject);
   const [note, setNote] = useState(exam?.note ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Reset form when the exam prop changes (e.g., opening a different exam for edit)
-  useEffect(() => {
-    setTitle(exam?.title ?? '');
-    setDate(exam?.examDateLocal ?? '');
-    setSubjectId(exam?.subjectId ?? null);
-    setNote(exam?.note ?? '');
-    setErrors({});
-  }, [exam]);
+  const openerId = exam ? `edit-exam-${exam.id}` : 'add-exam';
+  useReturnFocus(openerId);
+  // The form is above the list, so the row that gets focus back can be far below.
+  useEffect(
+    () => () => {
+      requestAnimationFrame(() => {
+        const opener = document.getElementById(openerId);
+        if (opener === document.activeElement) {
+          opener?.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    },
+    [openerId],
+  );
 
   function validate(): Record<string, string> {
     const errs: Record<string, string> = {};
     if (!title.trim()) {
       errs.title = 'Exam name is required.';
     }
-    if (!date) {
-      errs.date = 'Exam date is required.';
-    } else if (!isEditing && date <= todayLocal()) {
-      // New exams: date must be strictly in the future (Requirement 6.2).
+    if (!isValidDayKey(date)) {
+      errs.date = 'Enter a valid exam date.';
+    } else if (date !== exam?.examDateLocal && date <= todayLocal()) {
       errs.date = 'Exam date must be in the future.';
     }
     return errs;
@@ -61,6 +73,7 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     const errs = validate();
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
@@ -69,36 +82,16 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
     setErrors({});
     setSubmitting(true);
     try {
-      if (isEditing) {
-        const patch: ExamPatch = {
-          title: title.trim(),
-          examDateLocal: date,
-          subjectId: subjectId ?? null,
-          note: note.trim() || null,
-        };
-        await onSubmit(patch);
-      } else {
-        const input: ExamInput = {
-          title: title.trim(),
-          examDateLocal: date,
-          subjectId: subjectId ?? null,
-          note: note.trim() || null,
-        };
-        await onSubmit(input);
-      }
+      await onSubmit({
+        title,
+        examDateLocal: date,
+        note,
+        ...(subjectId === initialSubject || subjectId === DETACHED
+          ? {}
+          : { subjectId: subjectId || null, subjectNameSnapshot: null }),
+      });
     } catch (err) {
-      if (err instanceof RepositoryError) {
-        // Map known field errors
-        if (err.message.toLowerCase().includes('date')) {
-          setErrors({ date: err.message });
-        } else if (err.message.toLowerCase().includes('title')) {
-          setErrors({ title: err.message });
-        } else {
-          setErrors({ form: err.message });
-        }
-      } else {
-        setErrors({ form: err instanceof Error ? err.message : 'Failed to save exam.' });
-      }
+      setErrors({ form: userMessage(err, 'The exam could not be saved.') });
     } finally {
       setSubmitting(false);
     }
@@ -126,7 +119,7 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
       </div>
 
       {errors.form && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {errors.form}
         </p>
       )}
@@ -134,21 +127,25 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
       {/* Title */}
       <div className="space-y-1">
         <label htmlFor="exam-title" className="block text-sm font-medium text-foreground">
-          Exam name <span aria-hidden="true" className="text-red-500">*</span>
+          Exam name{' '}
+          <span aria-hidden="true" className="text-danger">
+            *
+          </span>
         </label>
         <input
           id="exam-title"
           type="text"
+          autoFocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Calculus Final"
           aria-required="true"
           aria-invalid={!!errors.title}
           aria-describedby={errors.title ? 'exam-title-error' : undefined}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
         />
         {errors.title && (
-          <p id="exam-title-error" role="alert" className="text-xs text-red-600">
+          <p id="exam-title-error" role="alert" className="text-xs text-danger">
             {errors.title}
           </p>
         )}
@@ -157,21 +154,24 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
       {/* Date */}
       <div className="space-y-1">
         <label htmlFor="exam-date" className="block text-sm font-medium text-foreground">
-          Exam date <span aria-hidden="true" className="text-red-500">*</span>
+          Exam date{' '}
+          <span aria-hidden="true" className="text-danger">
+            *
+          </span>
         </label>
         <input
           id="exam-date"
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          min={!isEditing ? todayLocal() : undefined}
+          min={isEditing ? undefined : addDays(todayLocal(), 1)}
           aria-required="true"
           aria-invalid={!!errors.date}
           aria-describedby={errors.date ? 'exam-date-error' : undefined}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
         />
         {errors.date && (
-          <p id="exam-date-error" role="alert" className="text-xs text-red-600">
+          <p id="exam-date-error" role="alert" className="text-xs text-danger">
             {errors.date}
           </p>
         )}
@@ -179,16 +179,22 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
 
       {/* Subject */}
       <div className="space-y-1">
-        <label htmlFor="exam-subject" className="block text-sm font-medium text-foreground">
+        <label
+          htmlFor="exam-subject"
+          className="block text-sm font-medium text-foreground"
+        >
           Subject <span className="text-muted-foreground font-normal">(optional)</span>
         </label>
         <select
           id="exam-subject"
-          value={subjectId ?? ''}
-          onChange={(e) => setSubjectId(e.target.value || null)}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          value={subjectId}
+          onChange={(e) => setSubjectId(e.target.value)}
+          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
         >
           <option value="">No subject</option>
+          {initialSubject === DETACHED && (
+            <option value={DETACHED}>{exam?.subjectNameSnapshot} (deleted)</option>
+          )}
           {subjects.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -208,26 +214,18 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
           onChange={(e) => setNote(e.target.value)}
           rows={3}
           placeholder="Topics to revise, location, etc."
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </div>
 
       {/* Actions */}
       <div className="flex gap-2 justify-end">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-        >
+        <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
           Cancel
         </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-primary transition-opacity"
-        >
-          {submitting ? 'Saving…' : isEditing ? 'Save changes' : 'Add exam'}
-        </button>
+        <BusyButton type="submit" busy={submitting}>
+          {isEditing ? 'Save changes' : 'Add exam'}
+        </BusyButton>
       </div>
     </form>
   );

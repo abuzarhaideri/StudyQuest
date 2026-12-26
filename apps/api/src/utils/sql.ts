@@ -1,52 +1,72 @@
 /**
- * Parameterized D1 query helpers (Requirement 13.4).
- *
- * These are the ONLY functions through which SQL runs in this codebase.
- * No other module may call db.prepare() directly, construct SQL strings
- * via template literals, or concatenate query fragments.
- *
- * All three functions bind params positionally using D1's .bind() API,
- * which prevents SQL injection by design.
+ * The only module that talks to D1. SQL text must be a constant; every value is
+ * passed as a bound `?` parameter (13.4). A source scan test enforces both.
  */
+import type {
+  D1Database,
+  D1PreparedStatement,
+  D1Result,
+} from '@cloudflare/workers-types/experimental';
 
-/**
- * Run a parameterized SELECT and return all matching rows typed as T[].
- *
- * @param db    - D1Database binding from the Worker Env.
- * @param sql   - SQL string with positional `?` placeholders.
- * @param params - Values bound to the placeholders in order.
- */
+export type SqlValue = string | number | null;
+
+export interface SqlStatement {
+  sql: string;
+  params: readonly SqlValue[];
+}
+
+function prepare(
+  db: D1Database,
+  sql: string,
+  params: readonly SqlValue[],
+): D1PreparedStatement {
+  return db.prepare(sql).bind(...params);
+}
+
 export async function query<T>(
   db: D1Database,
   sql: string,
-  params: unknown[],
+  params: readonly SqlValue[],
 ): Promise<T[]> {
-  const stmt = db.prepare(sql).bind(...params);
-  const result = await stmt.all<T>();
-  return result.results;
+  return (await prepare(db, sql, params).all<T>()).results;
 }
 
-/**
- * Run a parameterized SELECT and return the first row, or null if none.
- */
 export async function queryFirst<T>(
   db: D1Database,
   sql: string,
-  params: unknown[],
+  params: readonly SqlValue[],
 ): Promise<T | null> {
-  const stmt = db.prepare(sql).bind(...params);
-  return stmt.first<T>();
+  return prepare(db, sql, params).first<T>();
 }
 
-/**
- * Run a parameterized INSERT / UPDATE / DELETE statement.
- * Returns the raw D1Result for callers that need meta (last_row_id, changes).
- */
+/** Runs one write. `result.meta.changes` is the number of affected rows. */
 export async function execute(
   db: D1Database,
   sql: string,
-  params: unknown[],
+  params: readonly SqlValue[],
 ): Promise<D1Result> {
-  const stmt = db.prepare(sql).bind(...params);
-  return stmt.run();
+  return prepare(db, sql, params).run();
+}
+
+/** Runs the statements in order as one transaction: all of them apply, or none. */
+export async function batch(
+  db: D1Database,
+  statements: readonly SqlStatement[],
+): Promise<D1Result[]> {
+  return db.batch(statements.map(({ sql, params }) => prepare(db, sql, params)));
+}
+
+/**
+ * Whether D1 rejected a write because of a constraint. `detail` is matched against
+ * SQLite's text, e.g. ('UNIQUE', 'users.username') or ('CHECK', 'sync_version').
+ */
+export function isConstraintError(
+  error: unknown,
+  kind: 'UNIQUE' | 'CHECK' | 'FOREIGN KEY',
+  detail = '',
+): boolean {
+  if (!(error instanceof Error)) return false;
+  const marker = `${kind} constraint failed`;
+  const start = error.message.indexOf(marker);
+  return start !== -1 && error.message.slice(start + marker.length).includes(detail);
 }

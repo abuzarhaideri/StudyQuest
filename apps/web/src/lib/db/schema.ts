@@ -71,6 +71,8 @@ export interface StudySession {
   tz: string; // IANA identifier active at session start; IMMUTABLE
   dayLocal: string; // 'YYYY-MM-DD' derived from startedAtUtc + tz; IMMUTABLE
   source: SessionSource;
+  /** Absent on records written before notes existed: read as `note ?? null`. */
+  note?: string | null;
   createdAt: string;
 }
 
@@ -83,6 +85,7 @@ export interface SessionInput {
   /** IANA tz active at start; defaults to the runtime timezone. */
   tz?: string | null;
   source: SessionSource;
+  note?: string | null;
 }
 
 /** exams — private (6.1, 6.6). */
@@ -138,8 +141,12 @@ export interface SyncQueueRecord {
   dayLocal: string;
   tz: string;
   minutes: number; // 0..1440
+  /** 'pending' whenever {tz, minutes} differ from what was last delivered. */
   status: SyncStatus;
+  /** Last successful delivery; kept when a later correction makes the day pending again. */
   syncedAt: string | null;
+  /** Account that `status: 'synced'` refers to. Local bookkeeping, never sent. */
+  syncedAccountId?: string;
   attempts: number;
 }
 

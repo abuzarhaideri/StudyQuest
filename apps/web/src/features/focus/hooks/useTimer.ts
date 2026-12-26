@@ -1,252 +1,240 @@
 'use client';
 
 /**
- * useTimer — React hook wrapping the pure timerReducer.
+ * React binding for the stored timer run (Requirements 5.1-5.8, 3.9).
  *
- * Responsibilities:
- * - Manages the reducer state and 1-second display interval.
- * - Persists state to IndexedDB (saveTimerState / patchTimerState) on
- *   START, PAUSE and RESUME so the timer survives page reloads and
- *   background tabs (Requirements 5.1, 5.4).
- * - On mount: restores persisted state; if the restored targetEndMs has
- *   already passed, dispatches COMPLETE and creates exactly one session
- *   (Requirement 5.6).
- * - On RESET: clears the persisted record (Requirement 5.3).
- * - On expiry: dispatches COMPLETE and creates exactly one session via
- *   a ref guard (Requirements 5.5, 5.7).
- * - Timer session uses startedAt, presetMinutes and the subject/topic
- *   optionally supplied at start (Requirement 5.5).
+ * The run in IndexedDB is the only state: it is watched live, so other tabs
+ * and reloads show the same timer. One interval re-reads the clock; reaching
+ * the target end calls the exactly-once completion transaction.
  */
 
-import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TimerPreset } from '@studyquest/shared';
-import { addSession } from '@/lib/db/sessions';
-import { runtimeTimezone } from '@/lib/db/dayKey';
 import { getDb } from '@/lib/db/db';
+import { runtimeTimezone } from '@/lib/db/dayKey';
+import { userMessage } from '@/lib/db/errors';
 import {
-  IDLE_STATE,
-  timerReducer,
+  completeTimerRun,
+  discardTimerRun,
+  dismissTimerRun,
+  watchTimerState,
+  type TimerConflict,
+  type TimerRun,
+} from '@/lib/db/timerState';
+import {
+  applyTimerAction,
   isTimerExpired,
-  restoreTimerState,
-  persistTimerState,
-  type TimerState,
+  remainingMs,
+  toTimerState,
 } from '../timerReducer';
-import { clearTimerState } from '@/lib/db/timerState';
 
-export interface UseTimerOptions {
-  /** Subject to link to the auto-created session on completion. */
-  subjectId?: string | null;
-  topicId?: string | null;
+export type TimerPhase =
+  | 'loading'
+  | 'unavailable'
+  | 'idle'
+  | 'running'
+  | 'paused'
+  | 'saving'
+  | 'overlap'
+  | 'saveFailed'
+  | 'completed';
+
+export interface StartOptions {
+  preset: TimerPreset;
+  subjectId: string | null;
+  topicId: string | null;
 }
 
 export interface UseTimerResult {
-  state: TimerState;
-  /** Current remaining milliseconds (re-computed on each render tick). */
+  phase: TimerPhase;
+  run: TimerRun | null;
   remainingMs: number;
-  start: (preset: TimerPreset) => void;
-  pause: () => void;
-  resume: () => void;
-  reset: () => void;
-  dismiss: () => void;
+  /** Stored sessions the finished run overlaps ('overlap' phase only). */
+  conflicts: TimerConflict[];
+  /** The last action, save or load failure, in words for the user. */
+  error: string | null;
+  start: (options: StartOptions) => Promise<void>;
+  pause: () => Promise<void>;
+  resume: () => Promise<void>;
+  reset: () => Promise<void>;
+  /** Saves a finished run although it overlaps other sessions. */
+  keep: () => Promise<void>;
+  /** Drops a finished run without saving it. */
+  discard: () => Promise<void>;
+  /** Tries the failed save, or the failed load, again. */
+  retry: () => Promise<void>;
+  dismiss: () => Promise<void>;
 }
 
-export function useTimer(options: UseTimerOptions = {}): UseTimerResult {
-  const [state, dispatch] = useReducer(timerReducer, { ...IDLE_STATE });
+/** Why the finished run `runId` is not saved yet. */
+type Unsaved =
+  | { runId: string; reason: 'overlap'; conflicts: TimerConflict[] }
+  | { runId: string; reason: 'failed' };
 
-  /**
-   * Ref guard so session creation fires exactly once per run, even if the
-   * completion condition is evaluated multiple times (Requirements 5.5, 5.7).
-   */
-  const sessionCreatedRef = useRef(false);
+export function useTimer(): UseTimerResult {
+  const [run, setRun] = useState<TimerRun | null | undefined>(undefined);
+  const [now, setNow] = useState(() => Date.now());
+  const [unsaved, setUnsaved] = useState<Unsaved | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [watchFailed, setWatchFailed] = useState(false);
+  const [watchAttempt, setWatchAttempt] = useState(0);
 
-  /**
-   * Ref to track options without causing effect re-runs — start-time
-   * options are captured when the timer starts.
-   */
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
-
-  /**
-   * Ref to hold the current state without stale closures in effects.
-   */
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
-  // -------------------------------------------------------------------------
-  // Session creation helper — exactly one session per completed run
-  // -------------------------------------------------------------------------
-  const createTimerSession = useCallback(
-    async (completedState: TimerState) => {
-      if (sessionCreatedRef.current) return; // already created
-      sessionCreatedRef.current = true;
-
-      const db = getDb();
-      const startedAt = completedState.startedAt ?? Date.now();
-      const durationMin = completedState.presetMinutes;
-      const tz = runtimeTimezone();
-
-      try {
-        await addSession(db, {
-          startedAtUtc: new Date(startedAt).toISOString(),
-          durationMin,
-          subjectId: optionsRef.current.subjectId ?? null,
-          topicId: optionsRef.current.topicId ?? null,
-          tz,
-          source: 'timer',
-        });
-      } catch {
-        // Overlap or other DB error — session was not created.
-        // We still mark the timer as completed to avoid duplicate attempts.
-      }
-
-      // Clear the persisted timer state.
-      await clearTimerState(db);
-    },
-    [],
+  useEffect(
+    () =>
+      watchTimerState(
+        getDb(),
+        (next) => {
+          setNow(Date.now());
+          setRun(next);
+          setWatchFailed(false);
+        },
+        (err) => {
+          setWatchFailed(true);
+          setError(userMessage(err, 'The timer could not be loaded.'));
+        },
+      ),
+    [watchAttempt],
   );
 
-  // -------------------------------------------------------------------------
-  // Restore on mount
-  // -------------------------------------------------------------------------
+  const state = toTimerState(run ?? null);
+  const runId = run?.startedAtUtc ?? null;
+  const running = state.status === 'running';
+  const expired = isTimerExpired(state, now);
+  const blocker = unsaved !== null && unsaved.runId === runId ? unsaved : null;
+
+  const ticking = running && !expired;
   useEffect(() => {
-    let cancelled = false;
+    if (!ticking) return;
+    const tick = () => setNow(Date.now());
+    const interval = setInterval(tick, 1000);
+    // Background tabs throttle intervals, so catch up as soon as we are visible.
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [ticking, runId]);
 
-    async function restore() {
-      const db = getDb();
-      const repo = { db };
-      const restored = await restoreTimerState(repo);
-
-      if (cancelled) return;
-
-      // Check if the restored running timer has already expired.
-      const now = Date.now();
-      if (
-        restored.status === 'running' &&
-        restored.targetEndMs !== null &&
-        now >= restored.targetEndMs
-      ) {
-        // Expired while away: complete immediately (Requirement 5.6).
-        const completedState = timerReducer(restored, { type: 'COMPLETE', nowMs: now });
-        dispatch({ type: 'RESTORE', savedState: completedState });
-        await createTimerSession(restored);
-        return;
-      }
-
-      if (restored.status !== 'idle') {
-        dispatch({ type: 'RESTORE', savedState: restored });
-      }
+  const complete = useCallback(async (startedAtUtc: string, keepOverlap: boolean) => {
+    try {
+      const result = await completeTimerRun(getDb(), {
+        startedAtUtc,
+        nowMs: Date.now(),
+        keepOverlap,
+      });
+      setError(null);
+      // 'none' means the run is not over by the current clock: re-read it.
+      setNow(Date.now());
+      setUnsaved(
+        result.status === 'overlap'
+          ? { runId: startedAtUtc, reason: 'overlap', conflicts: result.conflicts }
+          : null,
+      );
+    } catch (err) {
+      setUnsaved({ runId: startedAtUtc, reason: 'failed' });
+      setError(userMessage(err, 'Your session could not be saved.'));
     }
-
-    void restore();
-    return () => { cancelled = true; };
-    // mount-only: intentionally no deps — restore runs once on mount
   }, []);
 
-  // -------------------------------------------------------------------------
-  // 1-second display interval + expiry check
-  // -------------------------------------------------------------------------
   useEffect(() => {
-    if (state.status !== 'running') return;
+    if (expired && runId !== null) void complete(runId, false);
+  }, [expired, runId, complete]);
 
-    const interval = setInterval(() => {
-      const now = Date.now();
-      const current = stateRef.current;
-
-      if (isTimerExpired(current, now)) {
-        // Dispatch COMPLETE (idempotent in reducer).
-        dispatch({ type: 'COMPLETE', nowMs: now });
-        // Create exactly one session.
-        void createTimerSession(current);
-      } else {
-        // Force a re-render to update the countdown display.
-        // We use a no-op dispatch trick via RESTORE with current state,
-        // but that would loop. Instead we rely on forceRender below.
-      }
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [state.status, createTimerSession]);
-
-  // -------------------------------------------------------------------------
-  // Force re-render every second while running (for countdown display).
-  // -------------------------------------------------------------------------
-  const [, setTick] = useReducer((n: number) => n + 1, 0);
-
-  useEffect(() => {
-    if (state.status !== 'running') return;
-    const id = setInterval(() => setTick(), 1000);
-    return () => clearInterval(id);
-  }, [state.status]);
-
-  // -------------------------------------------------------------------------
-  // Remaining ms (computed fresh on every render).
-  // -------------------------------------------------------------------------
-  function computeRemainingMs(): number {
-    if (state.status === 'idle' || state.status === 'completed') return 0;
-    if (state.targetEndMs === null) return 0;
-    if (state.status === 'paused' && state.pausedAt !== null) {
-      return Math.max(0, state.targetEndMs - state.pausedAt);
+  const busy = useRef(false);
+  /** Runs one user action at a time and reports its failure. */
+  const act = useCallback(async (failure: string, action: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await action();
+      setError(null);
+    } catch (err) {
+      setError(userMessage(err, failure));
+    } finally {
+      busy.current = false;
+      setNow(Date.now());
     }
-    return Math.max(0, state.targetEndMs - Date.now());
-  }
+  }, []);
 
-  // -------------------------------------------------------------------------
-  // Public actions
-  // -------------------------------------------------------------------------
   const start = useCallback(
-    (preset: TimerPreset) => {
-      sessionCreatedRef.current = false; // reset guard for new run
-      const now = Date.now();
-      dispatch({ type: 'START', preset, nowMs: now });
-
-      // Persist the new running state.
-      const newState = timerReducer({ ...IDLE_STATE }, { type: 'START', preset, nowMs: now });
-      const db = getDb();
-      void persistTimerState(newState, { db });
-    },
-    [],
+    ({ preset, subjectId, topicId }: StartOptions) =>
+      act('The timer could not be started.', async () => {
+        await applyTimerAction(
+          getDb(),
+          { type: 'START', preset, nowMs: Date.now() },
+          { subjectId, topicId, tz: runtimeTimezone() },
+        );
+      }),
+    [act],
   );
 
-  const pause = useCallback(() => {
-    if (state.status !== 'running') return;
-    const now = Date.now();
-    dispatch({ type: 'PAUSE', nowMs: now });
+  const pause = useCallback(
+    () =>
+      act('The timer could not be paused.', async () => {
+        await applyTimerAction(getDb(), { type: 'PAUSE', nowMs: Date.now() });
+      }),
+    [act],
+  );
 
-    const newState = timerReducer(stateRef.current, { type: 'PAUSE', nowMs: now });
-    const db = getDb();
-    void persistTimerState(newState, { db });
-  }, [state.status]);
+  const resume = useCallback(
+    () =>
+      act('The timer could not be resumed.', async () => {
+        await applyTimerAction(getDb(), { type: 'RESUME', nowMs: Date.now() });
+      }),
+    [act],
+  );
 
-  const resume = useCallback(() => {
-    if (state.status !== 'paused') return;
-    const now = Date.now();
-    dispatch({ type: 'RESUME', nowMs: now });
+  const reset = useCallback(
+    () =>
+      act('The timer could not be reset.', async () => {
+        if (runId !== null) await discardTimerRun(getDb(), runId);
+      }),
+    [act, runId],
+  );
 
-    const newState = timerReducer(stateRef.current, { type: 'RESUME', nowMs: now });
-    const db = getDb();
-    void persistTimerState(newState, { db });
-  }, [state.status]);
+  const dismiss = useCallback(
+    () =>
+      act('The timer could not be cleared.', async () => {
+        if (runId !== null) await dismissTimerRun(getDb(), runId);
+      }),
+    [act, runId],
+  );
 
-  const reset = useCallback(() => {
-    dispatch({ type: 'RESET' });
-    sessionCreatedRef.current = false;
-    const db = getDb();
-    void clearTimerState(db);
-  }, []);
+  const keep = useCallback(async () => {
+    if (runId !== null) await complete(runId, true);
+  }, [complete, runId]);
 
-  const dismiss = useCallback(() => {
-    // Returns to idle after completion (Requirement 5.8).
-    dispatch({ type: 'RESET' });
-    sessionCreatedRef.current = false;
-  }, []);
+  const retry = useCallback(async () => {
+    setError(null);
+    if (watchFailed) {
+      setRun(undefined);
+      setWatchFailed(false);
+      setWatchAttempt((n) => n + 1);
+    } else if (runId !== null) {
+      await complete(runId, false);
+    }
+  }, [complete, runId, watchFailed]);
+
+  let phase: TimerPhase;
+  if (watchFailed) phase = 'unavailable';
+  else if (run === undefined) phase = 'loading';
+  else if (!expired) phase = state.status;
+  else if (blocker === null) phase = 'saving';
+  else phase = blocker.reason === 'overlap' ? 'overlap' : 'saveFailed';
 
   return {
-    state,
-    remainingMs: computeRemainingMs(),
+    phase,
+    run: run ?? null,
+    remainingMs: remainingMs(state, now),
+    conflicts: blocker?.reason === 'overlap' ? blocker.conflicts : [],
+    error,
     start,
     pause,
     resume,
     reset,
+    keep,
+    discard: reset,
+    retry,
     dismiss,
   };
 }

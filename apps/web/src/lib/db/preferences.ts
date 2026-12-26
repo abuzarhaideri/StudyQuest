@@ -3,6 +3,7 @@
  * singleton record in IndexedDB, never uploaded.
  */
 
+import { liveQuery } from 'dexie';
 import { TIMER_PRESETS, type TimerPreset } from '@studyquest/shared';
 import type { StudyQuestDatabase } from './db';
 import { assertValidTimezone } from './dayKey';
@@ -11,14 +12,26 @@ import { DEFAULT_PREFERENCES, type Preferences, type ThemePreference } from './s
 
 const THEMES: readonly ThemePreference[] = ['light', 'dark', 'system'];
 
-/** Reads preferences, returning (and persisting) defaults when absent. */
-export async function getPreferences(
-  db: StudyQuestDatabase,
-): Promise<Preferences> {
+/** Reads preferences; anything never chosen has its default value. */
+export async function getPreferences(db: StudyQuestDatabase): Promise<Preferences> {
   const stored = await db.preferences.get('prefs');
-  if (stored) return stored;
-  await db.preferences.put({ ...DEFAULT_PREFERENCES });
-  return { ...DEFAULT_PREFERENCES };
+  return { ...DEFAULT_PREFERENCES, ...stored };
+}
+
+/**
+ * Calls `onChange` with the current preferences and again after every change,
+ * including changes made in other tabs. Returns the unsubscribe function.
+ */
+export function observePreferences(
+  db: StudyQuestDatabase,
+  onChange: (preferences: Preferences) => void,
+  onError: (error: unknown) => void,
+): () => void {
+  const subscription = liveQuery(() => getPreferences(db)).subscribe({
+    next: onChange,
+    error: onError,
+  });
+  return () => subscription.unsubscribe();
 }
 
 export interface PreferencesPatch {

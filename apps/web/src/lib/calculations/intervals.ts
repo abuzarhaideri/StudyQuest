@@ -1,46 +1,39 @@
 /**
- * Interval merge utilities (pure, no side effects).
- *
- * Used for de-duplicating overlapping study-session intervals so that
- * no study minute is counted twice (Requirement 3.10, design §Business Logic).
+ * Overlap removal (pure). Stored sessions may overlap despite the checks at
+ * save time, and no minute may be counted twice (Requirement 3.10).
  */
 
-/** A half-open time interval [startMs, endMs). Both are Unix epoch ms. */
+/** Half-open time interval [startMs, endMs), Unix epoch ms. */
 export interface Interval {
   startMs: number;
   endMs: number;
 }
 
 /**
- * Merge a list of possibly-overlapping intervals into the minimal
- * set of non-overlapping intervals sorted by startMs.
+ * Separates overlapping intervals into `unique` pieces, which together cover the
+ * same time exactly once, and the `duplicate` pieces left over. The interval that
+ * started first keeps the shared time (ties: the longer one). Every piece keeps the
+ * other properties of its source, so that minutes can still be attributed to a
+ * timezone and a subject afterwards.
  *
- * Rules:
- * - Intervals where startMs >= endMs are dropped (zero-length / inverted).
- * - Two intervals [a,b) and [c,d) are merged when c <= b (they touch or overlap).
- * - The result is sorted ascending by startMs.
- *
- * Pure: allocates new objects, never mutates input.
+ * Returns new objects sorted by start; empty intervals are dropped.
  */
-export function mergedIntervals(intervals: Interval[]): Interval[] {
-  const valid = intervals.filter((iv) => iv.startMs < iv.endMs);
-  if (valid.length === 0) return [];
+export function splitOverlaps<T extends Interval>(
+  intervals: readonly T[],
+): { unique: T[]; duplicate: T[] } {
+  const sorted = [...intervals].sort(
+    (a, b) => a.startMs - b.startMs || b.endMs - a.endMs,
+  );
 
-  const sorted = [...valid].sort((a, b) => a.startMs - b.startMs);
-
-  const result: Interval[] = [{ ...sorted[0]! }];
-
-  for (let i = 1; i < sorted.length; i++) {
-    const current = sorted[i]!;
-    const last = result[result.length - 1]!;
-
-    if (current.startMs <= last.endMs) {
-      // Overlapping or touching — extend the merged interval.
-      last.endMs = Math.max(last.endMs, current.endMs);
-    } else {
-      result.push({ ...current });
-    }
+  const unique: T[] = [];
+  const duplicate: T[] = [];
+  let coveredUntil = -Infinity;
+  for (const interval of sorted) {
+    const { startMs, endMs } = interval;
+    const boundary = Math.min(endMs, Math.max(startMs, coveredUntil));
+    if (startMs < boundary) duplicate.push({ ...interval, endMs: boundary });
+    if (boundary < endMs) unique.push({ ...interval, startMs: boundary });
+    coveredUntil = Math.max(coveredUntil, endMs);
   }
-
-  return result;
+  return { unique, duplicate };
 }

@@ -1,325 +1,294 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { BusyButton } from '@/components/ui/BusyButton';
+import { buttonClass } from '@/components/ui/buttonStyles';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
+import { formatDay } from '@/lib/calculations/format';
 import { runtimeTimezone, todayLocal } from '@/lib/db/dayKey';
-import { SessionOverlapError } from '@/lib/db/errors';
-import type { SessionInput, SessionPatch, StudySession, Subject } from '@/lib/db';
-import { checkConflicts } from './hooks/useSessions';
+import { userMessage } from '@/lib/db/errors';
+import type { StudySession, Subject, Topic } from '@/lib/db/schema';
+import type { SessionInput, SessionPatch } from '@/lib/db/sessions';
+import {
+  formatDuration,
+  resolveSessionTimes,
+  timeInputValue,
+  type SessionTimesError,
+} from './sessionTimes';
+import { DETACHED, SubjectTopicFields } from './SubjectTopicFields';
 
-interface SessionFormProps {
-  /** If provided, the form is in edit mode and pre-fills from this session. */
-  session?: StudySession;
+interface CommonProps {
   subjects: Subject[];
-  onSubmit: (data: SessionInput | SessionPatch) => Promise<void>;
+  topics: Topic[];
   onCancel: () => void;
 }
 
-function toTimeString(utcIso: string): string {
-  // Convert UTC ISO to HH:MM in local time for the input
-  const d = new Date(utcIso);
-  const h = d.getHours().toString().padStart(2, '0');
-  const m = d.getMinutes().toString().padStart(2, '0');
-  return `${h}:${m}`;
+type SessionFormProps = CommonProps &
+  (
+    | { session?: undefined; onSubmit: (input: SessionInput) => Promise<void> }
+    | { session: StudySession; onSubmit: (patch: SessionPatch) => Promise<void> }
+  );
+
+interface FormValues {
+  date: string;
+  startTime: string;
+  endTime: string;
+  subjectId: string;
+  topicId: string;
+  note: string;
 }
 
-function toDateString(utcIso: string): string {
-  // Convert UTC ISO to YYYY-MM-DD in local time
-  const d = new Date(utcIso);
-  const y = d.getFullYear();
-  const mo = (d.getMonth() + 1).toString().padStart(2, '0');
-  const dy = d.getDate().toString().padStart(2, '0');
-  return `${y}-${mo}-${dy}`;
+function initialValues(session: StudySession | undefined): FormValues {
+  if (!session) {
+    return {
+      date: todayLocal(),
+      startTime: '09:00',
+      endTime: '10:00',
+      subjectId: '',
+      topicId: '',
+      note: '',
+    };
+  }
+  const startMs = Date.parse(session.startedAtUtc);
+  return {
+    date: session.dayLocal,
+    startTime: timeInputValue(startMs, session.tz),
+    endTime: timeInputValue(startMs + session.durationMin * 60_000, session.tz),
+    subjectId: session.subjectId ?? (session.subjectNameSnapshot ? DETACHED : ''),
+    topicId: session.topicId ?? (session.topicNameSnapshot ? DETACHED : ''),
+    note: session.note ?? '',
+  };
 }
 
-function localDateTimeToUtcIso(date: string, time: string): string {
-  // Combine YYYY-MM-DD and HH:MM into a UTC ISO string using local interpretation
-  const local = new Date(`${date}T${time}:00`);
-  return local.toISOString();
+/** Only what the user changed, so untouched seconds and snapshots survive. */
+function toPatch(
+  values: FormValues,
+  initial: FormValues,
+  times: { startMs: number; durationMin: number } | null,
+): SessionPatch {
+  const patch: SessionPatch = {};
+  if (times) {
+    patch.startedAtUtc = new Date(times.startMs).toISOString();
+    patch.durationMin = times.durationMin;
+  }
+  if (values.subjectId !== initial.subjectId && values.subjectId !== DETACHED) {
+    patch.subjectId = values.subjectId || null;
+    patch.subjectNameSnapshot = null;
+  }
+  const linksChanged =
+    values.subjectId !== initial.subjectId || values.topicId !== initial.topicId;
+  if (linksChanged && values.topicId !== DETACHED) {
+    patch.topicId = values.topicId || null;
+    patch.topicNameSnapshot = null;
+  }
+  if (values.note !== initial.note) patch.note = values.note;
+  return patch;
 }
+
+const LABEL = 'mb-1 block text-sm font-medium text-foreground';
+const INPUT =
+  'w-full min-w-0 rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary';
+const ERROR = 'mt-1 text-xs text-danger';
 
 /**
- * Session creation / edit form (Requirements 3.1, 3.2, 3.5, 3.8).
- * Fields: date (YYYY-MM-DD), start time, end time, subject (optional), notes (optional).
- * Validates end > start, valid calendar date, overlap rejection with conflict message.
- * Day Identity Policy: tz and dayLocal stored immutably at insert; never re-derived on edit.
+ * Creates or edits a session (Requirements 3.1, 3.2, 3.4, 3.8, 4.10). An
+ * edited session keeps the timezone it was recorded in.
  */
-export function SessionForm({ session, subjects, onSubmit, onCancel }: SessionFormProps) {
-  const isEdit = session !== undefined;
-
-  const [date, setDate] = useState(() =>
-    isEdit ? toDateString(session!.startedAtUtc) : todayLocal(),
-  );
-  const [startTime, setStartTime] = useState(() =>
-    isEdit ? toTimeString(session!.startedAtUtc) : '09:00',
-  );
-  const [endTime, setEndTime] = useState(() => {
-    if (isEdit) {
-      const endMs =
-        new Date(session!.startedAtUtc).getTime() + session!.durationMin * 60_000;
-      return toTimeString(new Date(endMs).toISOString());
-    }
-    return '10:00';
-  });
-  const [subjectId, setSubjectId] = useState<string>(
-    isEdit ? (session!.subjectId ?? '') : '',
-  );
-  const [notes, setNotes] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+export function SessionForm({
+  session,
+  subjects,
+  topics,
+  onSubmit,
+  onCancel,
+}: SessionFormProps) {
+  const [initial] = useState(() => initialValues(session));
+  const [values, setValues] = useState(initial);
+  const [errors, setErrors] = useState<SessionTimesError>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const id = useId();
+  useReturnFocus(session ? `edit-session-${session.id}` : 'add-session');
 
   const firstInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     firstInputRef.current?.focus();
   }, []);
 
-  const validate = useCallback((): boolean => {
-    const errors: Record<string, string> = {};
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      errors.date = 'Enter a valid date (YYYY-MM-DD).';
-    }
-    if (!startTime) {
-      errors.startTime = 'Start time is required.';
-    }
-    if (!endTime) {
-      errors.endTime = 'End time is required.';
-    }
-    if (date && startTime && endTime) {
-      const start = new Date(`${date}T${startTime}:00`);
-      const end = new Date(`${date}T${endTime}:00`);
-      if (isNaN(start.getTime())) {
-        errors.date = 'Invalid date or start time.';
-      } else if (end <= start) {
-        errors.endTime = 'End time must be after start time.';
-      } else {
-        const durationMin = (end.getTime() - start.getTime()) / 60_000;
-        if (durationMin <= 0) {
-          errors.endTime = 'Duration must be positive.';
-        }
-        const nowMs = Date.now();
-        if (end.getTime() > nowMs) {
-          errors.endTime = 'End time cannot be in the future.';
-        }
-      }
-    }
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  }, [date, startTime, endTime]);
+  const tz = session?.tz ?? runtimeTimezone();
+  const resolved = resolveSessionTimes(values.date, values.startTime, values.endTime, tz);
+  const times = 'times' in resolved ? resolved.times : null;
+
+  function change(part: Partial<FormValues>) {
+    setValues((current) => ({ ...current, ...part }));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!validate()) return;
-
-    setSubmitting(true);
+    if (submitting) return;
     setSubmitError(null);
 
-    try {
-      const startUtc = localDateTimeToUtcIso(date, startTime);
-      const endUtc = localDateTimeToUtcIso(date, endTime);
-      const durationMin = (new Date(endUtc).getTime() - new Date(startUtc).getTime()) / 60_000;
-
-      // Overlap check
-      const conflicts = await checkConflicts(startUtc, durationMin, isEdit ? session!.id : undefined);
-      if (conflicts.length > 0) {
-        const c = conflicts[0]!;
-        const cDate = toDateString(c.startedAtUtc);
-        const cStart = toTimeString(c.startedAtUtc);
-        const cEndMs = new Date(c.startedAtUtc).getTime() + c.durationMin * 60_000;
-        const cEnd = toTimeString(new Date(cEndMs).toISOString());
-        setSubmitError(
-          `This session overlaps an existing session on ${cDate} from ${cStart} to ${cEnd}.`,
-        );
+    const timesChanged =
+      values.date !== initial.date ||
+      values.startTime !== initial.startTime ||
+      values.endTime !== initial.endTime;
+    const checkTimes = session === undefined || timesChanged;
+    if (checkTimes) {
+      if ('errors' in resolved) {
+        setErrors(resolved.errors);
         return;
       }
+      if (resolved.times.startMs + resolved.times.durationMin * 60_000 > Date.now()) {
+        setErrors({ endTime: 'End time cannot be in the future.' });
+        return;
+      }
+    }
+    setErrors({});
 
-      if (isEdit) {
-        // Day Identity Policy: tz/dayLocal are NOT changed on edit.
-        // We only update start time (which may move dayLocal by deliberate edit)
-        // and duration. The repo re-derives dayLocal from startedAtUtc + existing tz.
-        const patch: SessionPatch = {
-          startedAtUtc: startUtc,
-          durationMin,
-          subjectId: subjectId || null,
-        };
-        await onSubmit(patch);
-      } else {
-        const input: SessionInput = {
-          startedAtUtc: startUtc,
-          durationMin,
-          subjectId: subjectId || null,
-          tz: runtimeTimezone(),
+    setSubmitting(true);
+    try {
+      if (session) {
+        await onSubmit(toPatch(values, initial, timesChanged ? times : null));
+      } else if (times) {
+        await onSubmit({
+          startedAtUtc: new Date(times.startMs).toISOString(),
+          durationMin: times.durationMin,
+          subjectId: values.subjectId || null,
+          topicId: values.topicId || null,
+          note: values.note,
+          tz,
           source: 'manual',
-        };
-        await onSubmit(input);
+        });
       }
     } catch (err) {
-      if (err instanceof SessionOverlapError) {
-        setSubmitError(`This session overlaps an existing session.`);
-      } else {
-        setSubmitError(err instanceof Error ? err.message : 'Failed to save session.');
-      }
+      setSubmitError(userMessage(err, 'The session could not be saved.'));
     } finally {
       setSubmitting(false);
     }
   }
 
-  function handleCancel() {
-    setFieldErrors({});
-    setSubmitError(null);
-    onCancel();
-  }
+  const timeError = (field: 'date' | 'startTime' | 'endTime', errorId: string) =>
+    errors[field] ? (
+      <p id={errorId} role="alert" className={ERROR}>
+        {errors[field]}
+      </p>
+    ) : null;
 
   return (
     <form
       onSubmit={handleSubmit}
-      aria-label={isEdit ? 'Edit session' : 'Add session'}
+      aria-label={session ? 'Edit session' : 'Add session'}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
       noValidate
     >
-      <h3 className="text-base font-semibold text-card-foreground">
-        {isEdit ? 'Edit Session' : 'New Session'}
-      </h3>
+      <h2 className="text-base font-semibold text-card-foreground">
+        {session ? 'Edit Session' : 'New Session'}
+      </h2>
 
-      {/* Date */}
       <div>
-        <label
-          htmlFor="session-date"
-          className="mb-1 block text-sm font-medium text-foreground"
-        >
+        <label htmlFor={`${id}-date`} className={LABEL}>
           Date
         </label>
         <input
           ref={firstInputRef}
-          id="session-date"
+          id={`${id}-date`}
           type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          aria-describedby={fieldErrors.date ? 'session-date-error' : undefined}
-          aria-invalid={!!fieldErrors.date}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          value={values.date}
+          onChange={(e) => change({ date: e.target.value })}
+          aria-describedby={errors.date ? `${id}-date-error` : undefined}
+          aria-invalid={!!errors.date}
+          className={INPUT}
         />
-        {fieldErrors.date && (
-          <p id="session-date-error" role="alert" className="mt-1 text-xs text-red-600">
-            {fieldErrors.date}
-          </p>
-        )}
+        {timeError('date', `${id}-date-error`)}
       </div>
 
-      {/* Start time */}
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label
-            htmlFor="session-start"
-            className="mb-1 block text-sm font-medium text-foreground"
-          >
+      <div className="grid grid-cols-1 gap-4 min-[360px]:grid-cols-2">
+        <div className="min-w-0">
+          <label htmlFor={`${id}-start`} className={LABEL}>
             Start time
           </label>
           <input
-            id="session-start"
+            id={`${id}-start`}
             type="time"
-            value={startTime}
-            onChange={(e) => setStartTime(e.target.value)}
-            aria-describedby={fieldErrors.startTime ? 'session-start-error' : undefined}
-            aria-invalid={!!fieldErrors.startTime}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+            value={values.startTime}
+            onChange={(e) => change({ startTime: e.target.value })}
+            aria-describedby={errors.startTime ? `${id}-start-error` : undefined}
+            aria-invalid={!!errors.startTime}
+            className={INPUT}
           />
-          {fieldErrors.startTime && (
-            <p id="session-start-error" role="alert" className="mt-1 text-xs text-red-600">
-              {fieldErrors.startTime}
-            </p>
-          )}
+          {timeError('startTime', `${id}-start-error`)}
         </div>
-
-        {/* End time */}
-        <div>
-          <label
-            htmlFor="session-end"
-            className="mb-1 block text-sm font-medium text-foreground"
-          >
+        <div className="min-w-0">
+          <label htmlFor={`${id}-end`} className={LABEL}>
             End time
           </label>
           <input
-            id="session-end"
+            id={`${id}-end`}
             type="time"
-            value={endTime}
-            onChange={(e) => setEndTime(e.target.value)}
-            aria-describedby={fieldErrors.endTime ? 'session-end-error' : undefined}
-            aria-invalid={!!fieldErrors.endTime}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+            value={values.endTime}
+            onChange={(e) => change({ endTime: e.target.value })}
+            aria-describedby={`${id}-length${errors.endTime ? ` ${id}-end-error` : ''}`}
+            aria-invalid={!!errors.endTime}
+            className={INPUT}
           />
-          {fieldErrors.endTime && (
-            <p id="session-end-error" role="alert" className="mt-1 text-xs text-red-600">
-              {fieldErrors.endTime}
-            </p>
-          )}
+          {timeError('endTime', `${id}-end-error`)}
         </div>
       </div>
 
-      {/* Subject (optional) */}
+      <p id={`${id}-length`} className="text-xs text-muted-foreground">
+        {times && `Duration: ${formatDuration(times.durationMin)}.`}
+        {times?.endsNextDay && (
+          <strong className="font-medium text-foreground">
+            {' '}
+            Ends the next day, {formatDay(times.endsNextDay)}.
+          </strong>
+        )}
+        {session && tz !== runtimeTimezone() && ` Times are in ${tz}.`}
+      </p>
+
+      <SubjectTopicFields
+        idPrefix={id}
+        subjects={subjects}
+        topics={topics}
+        subjectId={values.subjectId}
+        topicId={values.topicId}
+        detached={
+          session && {
+            subjectName: session.subjectId ? null : session.subjectNameSnapshot,
+            topicName: session.topicId ? null : session.topicNameSnapshot,
+            topicOf: initial.subjectId,
+          }
+        }
+        onChange={(subjectId, topicId) => change({ subjectId, topicId })}
+      />
+
       <div>
-        <label
-          htmlFor="session-subject"
-          className="mb-1 block text-sm font-medium text-foreground"
-        >
-          Subject <span className="text-muted-foreground">(optional)</span>
+        <label htmlFor={`${id}-notes`} className={LABEL}>
+          Notes <span className="text-muted-foreground">(optional)</span>
         </label>
-        <select
-          id="session-subject"
-          value={subjectId}
-          onChange={(e) => setSubjectId(e.target.value)}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-        >
-          <option value="">No subject</option>
-          {subjects.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+        <textarea
+          id={`${id}-notes`}
+          value={values.note}
+          onChange={(e) => change({ note: e.target.value })}
+          rows={2}
+          className={INPUT}
+          placeholder="What did you study?"
+        />
       </div>
 
-      {/* Notes (optional) — only shown on new sessions; can extend to edit mode if desired */}
-      {!isEdit && (
-        <div>
-          <label
-            htmlFor="session-notes"
-            className="mb-1 block text-sm font-medium text-foreground"
-          >
-            Notes <span className="text-muted-foreground">(optional)</span>
-          </label>
-          <textarea
-            id="session-notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={2}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary resize-none"
-            placeholder="What did you study?"
-          />
-        </div>
-      )}
-
-      {/* Submit-level error (overlap, etc.) */}
       {submitError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="break-words text-sm text-danger">
           {submitError}
         </p>
       )}
 
-      <div className="flex gap-3">
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-        >
+      <div className="flex flex-wrap gap-3">
+        <BusyButton type="submit" busy={submitting}>
           <Check className="h-4 w-4" aria-hidden="true" />
-          {submitting ? 'Saving…' : isEdit ? 'Save changes' : 'Add session'}
-        </button>
-        <button
-          type="button"
-          onClick={handleCancel}
-          className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-        >
+          {session ? 'Save changes' : 'Add session'}
+        </BusyButton>
+        <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
           <X className="h-4 w-4" aria-hidden="true" />
           Cancel
         </button>

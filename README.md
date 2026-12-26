@@ -1,29 +1,54 @@
 # StudyQuest
 
-A local-first study tracking and productivity PWA for students and friends. Personal study data (sessions, subjects, topics, notes, exams, analytics) lives exclusively in IndexedDB on the device; Cloudflare D1 holds only accounts, authentication sessions, friendships, groups, memberships and minimal self-reported daily summaries.
+A study tracker for students and their friends: sessions, a focus timer, subjects with topic checkpoints, exams, streaks, XP and leaderboards. It installs as an app and works offline.
 
-## Repository Layout
+**Your study data stays on your device.** Sessions, subjects, topics, notes, exams and analytics are stored in the browser's IndexedDB and never uploaded. An account is optional. With one, only the date, timezone and total minutes of each day are sent, to work out XP and streaks for the leaderboards.
 
-```
-apps/web       — Next.js frontend (App Router, src/ layout)
-apps/api       — Hono API on Cloudflare Workers (D1, Zod validation)
-packages/shared — shared TypeScript types, constants, Zod schemas
-database/migrations — D1 SQL migrations (ordered)
-tests/         — unit, integration, e2e test suites
-docs/          — development plan, status, architecture, deployment
-```
+## Run it locally
 
-## Getting Started
+You need Node.js 20.19 or newer. No Cloudflare account is needed.
 
 ```bash
 npm install
-npm run typecheck
+cp apps/api/.dev.vars.example apps/api/.dev.vars   # then put any random strings in the two secrets
+npm run db:migrate:local
 ```
 
-See `docs/DEVELOPMENT_PLAN.md`, `docs/ARCHITECTURE.md` and `docs/DEPLOYMENT.md` for details.
+Then start both parts, each in its own terminal:
 
-Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_API_BASE_URL` for local development against a running API.
+```bash
+npm run dev:api   # API with a local database, http://localhost:8787
+npm run dev       # web app, http://localhost:3000
+```
 
-## Status
+The web app also runs without the API; only accounts, friends, groups and leaderboards are missing then. The service worker (offline use, installation) exists only in production builds. To try one, exactly as it is hosted, stop `npm run dev` and run `npm run preview`, then open http://localhost:8787.
 
-Project is in Phase 1 (Project Foundation). See `docs/DEVELOPMENT_STATUS.md`.
+## Check your changes
+
+| Command                    | What it does                                                    |
+| -------------------------- | --------------------------------------------------------------- |
+| `npm run lint`             | ESLint                                                          |
+| `npm run typecheck`        | TypeScript in all packages and tests                            |
+| `npm run format:check`     | Prettier (`npm run format` fixes)                               |
+| `npm run test:unit`        | Calculations, timer, CSV, API client                            |
+| `npm run test:integration` | Local database, sync queue, and the API against a real local D1 |
+| `npm run test:e2e`         | Browser tests against the whole site as it is hosted            |
+| `npm run build`            | Production build of the site                                    |
+
+The browser tests need Chromium once: `npx playwright install chromium`. They use port 8788; `E2E_PORT` changes it. Stop `npm run dev` before building or running them, because both use the same build folder.
+
+## Where things are
+
+```
+apps/web             Next.js web app
+apps/api             Hono API and the configuration for hosting everything on Cloudflare
+packages/shared      types, constants, request schemas and calculations used by both
+database/migrations  D1 schema, applied in order
+tests                unit, integration and browser tests
+docs                 architecture, deployment, status and security review
+```
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md), on Cloudflare's free plan
+- [Security and privacy review](docs/SECURITY_REVIEW.md)
+- [Status](docs/DEVELOPMENT_STATUS.md)

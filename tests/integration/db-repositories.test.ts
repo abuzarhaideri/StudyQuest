@@ -13,27 +13,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyQuestDatabase } from '../../apps/web/src/lib/db/db';
 import { localDayOf, runtimeTimezone } from '../../apps/web/src/lib/db/dayKey';
-import { DuplicateNameError, RepositoryError, SessionOverlapError } from '../../apps/web/src/lib/db/errors';
+import {
+  DuplicateNameError,
+  RepositoryError,
+  SessionOverlapError,
+} from '../../apps/web/src/lib/db/errors';
 import {
   addExam,
   addSession,
   addSubject,
   addTopic,
   checkpointRatios,
-  clearSynced,
   clearTimerState,
   deleteSubjectWithSnapshots,
   deleteTopicWithSnapshots,
-  enqueueDailySummary,
   findConflicts,
   getPreferences,
   getTimerState,
-  listPending,
-  markSynced,
+  listTopicsBySubject,
   pastExams,
   patchTimerState,
-  recordAttempt,
-  removeEntry,
   removeExam,
   removeSession,
   saveTimerState,
@@ -102,20 +101,26 @@ describe('SessionRepo (2.3)', () => {
       source: 'timer',
     });
     expect(session.tz).toBe(runtimeTimezone());
-    expect(session.dayLocal).toBe(
-      localDayOf('2024-01-15T10:00:00Z', runtimeTimezone()),
-    );
+    expect(session.dayLocal).toBe(localDayOf('2024-01-15T10:00:00Z', runtimeTimezone()));
   });
 
   it('rejects non-positive durations and invalid timestamps (3.1)', async () => {
     await expect(
-      addSession(db, { startedAtUtc: '2024-01-15T10:00:00Z', durationMin: 0, source: 'manual' }),
+      addSession(db, {
+        startedAtUtc: '2024-01-15T10:00:00Z',
+        durationMin: 0,
+        source: 'manual',
+      }),
     ).rejects.toThrow(RepositoryError);
     await expect(
       addSession(db, { startedAtUtc: 'not-a-date', durationMin: 30, source: 'manual' }),
     ).rejects.toThrow(RepositoryError);
     await expect(
-      addSession(db, { startedAtUtc: '2024-01-15T10:00:00Z', durationMin: -5, source: 'manual' }),
+      addSession(db, {
+        startedAtUtc: '2024-01-15T10:00:00Z',
+        durationMin: -5,
+        source: 'manual',
+      }),
     ).rejects.toThrow(RepositoryError);
   });
 
@@ -144,7 +149,9 @@ describe('SessionRepo (2.3)', () => {
       source: 'manual',
     });
     await expect(overlapping).rejects.toBeInstanceOf(SessionOverlapError);
-    const error = (await overlapping.catch((e: SessionOverlapError) => e)) as SessionOverlapError;
+    const error = (await overlapping.catch(
+      (e: SessionOverlapError) => e,
+    )) as SessionOverlapError;
     expect(error.conflictingSessionId).toBe(first.id);
 
     // Touching intervals are NOT overlaps.
@@ -160,8 +167,16 @@ describe('SessionRepo (2.3)', () => {
   });
 
   it('findConflicts returns only genuinely overlapping sessions', async () => {
-    await addSession(db, { startedAtUtc: '2024-01-15T09:00:00Z', durationMin: 60, source: 'manual' });
-    await addSession(db, { startedAtUtc: '2024-01-15T14:00:00Z', durationMin: 60, source: 'manual' });
+    await addSession(db, {
+      startedAtUtc: '2024-01-15T09:00:00Z',
+      durationMin: 60,
+      source: 'manual',
+    });
+    await addSession(db, {
+      startedAtUtc: '2024-01-15T14:00:00Z',
+      durationMin: 60,
+      source: 'manual',
+    });
     const conflicts = await findConflicts(db, '2024-01-15T14:30:00Z', 30);
     expect(conflicts.map((c) => c.startedAtUtc)).toEqual(['2024-01-15T14:00:00.000Z']);
     const none = await findConflicts(db, '2024-01-16T09:00:00Z', 30);
@@ -210,13 +225,35 @@ describe('SessionRepo (2.3)', () => {
   it('byDay and byRange filter correctly, including by subject', async () => {
     const { subjectId } = await seedSubjectWithTopic();
     const other = await addSubject(db, { name: 'Physics' });
-    await addSession(db, { startedAtUtc: '2024-03-01T10:00:00Z', durationMin: 30, subjectId, source: 'manual' });
-    await addSession(db, { startedAtUtc: '2024-03-02T10:00:00Z', durationMin: 30, subjectId, source: 'manual' });
-    await addSession(db, { startedAtUtc: '2024-03-03T10:00:00Z', durationMin: 30, subjectId: other.id, source: 'manual' });
-    await addSession(db, { startedAtUtc: '2024-03-03T12:00:00Z', durationMin: 30, source: 'manual' });
+    await addSession(db, {
+      startedAtUtc: '2024-03-01T10:00:00Z',
+      durationMin: 30,
+      subjectId,
+      source: 'manual',
+    });
+    await addSession(db, {
+      startedAtUtc: '2024-03-02T10:00:00Z',
+      durationMin: 30,
+      subjectId,
+      source: 'manual',
+    });
+    await addSession(db, {
+      startedAtUtc: '2024-03-03T10:00:00Z',
+      durationMin: 30,
+      subjectId: other.id,
+      source: 'manual',
+    });
+    await addSession(db, {
+      startedAtUtc: '2024-03-03T12:00:00Z',
+      durationMin: 30,
+      source: 'manual',
+    });
 
     expect((await sessionsByDay(db, '2024-03-02')).length).toBe(1);
-    const range = await sessionsByRange(db, { fromDay: '2024-03-02', toDay: '2024-03-03' });
+    const range = await sessionsByRange(db, {
+      fromDay: '2024-03-02',
+      toDay: '2024-03-03',
+    });
     expect(range.length).toBe(3);
     const mathOnly = await sessionsByRange(db, { subjectId });
     expect(mathOnly.length).toBe(2);
@@ -250,12 +287,18 @@ describe('SubjectRepo / TopicRepo (2.4)', () => {
       RepositoryError,
     );
     // Same name is fine in a different subject.
-    await expect(addTopic(db, { subjectId: other.id, name: 'Calculus' })).resolves.toBeTruthy();
+    await expect(
+      addTopic(db, { subjectId: other.id, name: 'Calculus' }),
+    ).resolves.toBeTruthy();
     await expect(
       addTopic(db, { subjectId: 'missing', name: 'Anything' }),
     ).rejects.toThrow(RepositoryError);
 
-    const topic = await addTopic(db, { subjectId, name: 'Integrals', note: '  focus on  ' });
+    const topic = await addTopic(db, {
+      subjectId,
+      name: 'Integrals',
+      note: '  focus on  ',
+    });
     expect(topic.note).toBe('focus on');
     expect(topic.checkpoints).toEqual({
       earlyBird: false,
@@ -280,6 +323,28 @@ describe('SubjectRepo / TopicRepo (2.4)', () => {
     expect(ratios.perCheckpoint.earlyBird).toBe(0.5);
     expect(ratios.perCheckpoint.pro).toBe(0);
     expect(ratios.overall).toBeCloseTo(0.125);
+  });
+
+  it('lists topics in creation order and reports zero progress without topics (4.8)', async () => {
+    const subject = await addSubject(db, { name: 'Empty' });
+    expect(await checkpointRatios(db, subject.id)).toEqual({
+      perCheckpoint: { earlyBird: 0, intermediate: 0, revisionDone: 0, pro: 0 },
+      overall: 0,
+    });
+    for (let i = 0; i < 8; i++) {
+      const topic = await addTopic(db, { subjectId: subject.id, name: `T${i}` });
+      await db.topics.update(topic.id, { createdAt: `2024-01-0${i + 1}T00:00:00.000Z` });
+    }
+    expect((await listTopicsBySubject(db, subject.id)).map((t) => t.name)).toEqual([
+      'T0',
+      'T1',
+      'T2',
+      'T3',
+      'T4',
+      'T5',
+      'T6',
+      'T7',
+    ]);
   });
 
   it('deleting a subject preserves sessions with snapshots and nulls refs (4.3, 4.10)', async () => {
@@ -402,7 +467,10 @@ describe('SubjectRepo / TopicRepo (2.4)', () => {
   it('renames subjects and rejects renaming into a duplicate (4.1)', async () => {
     const first = await addSubject(db, { name: 'Alpha' });
     await addSubject(db, { name: 'Beta' });
-    const renamed = await updateSubject(db, first.id, { name: 'Alpha Prime', color: null });
+    const renamed = await updateSubject(db, first.id, {
+      name: 'Alpha Prime',
+      color: null,
+    });
     expect(renamed.name).toBe('Alpha Prime');
     expect(renamed.color).toBeNull();
     await expect(updateSubject(db, first.id, { name: 'Beta' })).rejects.toBeInstanceOf(
@@ -416,9 +484,9 @@ describe('SubjectRepo / TopicRepo (2.4)', () => {
 
 describe('ExamRepo (2.5, part 1)', () => {
   it('validates title, real future dates, and rejects past/invalid dates (6.1, 6.2)', async () => {
-    await expect(addExam(db, { title: '  ', examDateLocal: '2099-01-01' })).rejects.toThrow(
-      RepositoryError,
-    );
+    await expect(
+      addExam(db, { title: '  ', examDateLocal: '2099-01-01' }),
+    ).rejects.toThrow(RepositoryError);
     await expect(
       addExam(db, { title: 'Bad', examDateLocal: '2020-02-30' }),
     ).rejects.toThrow(RepositoryError);
@@ -470,6 +538,69 @@ describe('ExamRepo (2.5, part 1)', () => {
     await removeExam(db, exam.id);
     expect(await db.exams.get(exam.id)).toBeUndefined();
     await expect(removeExam(db, exam.id)).rejects.toThrow(RepositoryError);
+  });
+});
+
+describe('ExamRepo edits and day boundary', () => {
+  async function storePastExam(): Promise<string> {
+    await db.exams.add({
+      id: 'past',
+      title: 'Old Quiz',
+      subjectId: null,
+      subjectNameSnapshot: 'History',
+      examDateLocal: '2024-02-01',
+      note: null,
+      createdAt: '2024-01-01T00:00:00.000Z',
+    });
+    return 'past';
+  }
+
+  it('edits a past exam without demanding a future date (6.3)', async () => {
+    const id = await storePastExam();
+    const updated = await updateExam(db, id, {
+      title: 'Quiz 1',
+      note: 'passed',
+      examDateLocal: '2024-02-01',
+    });
+    expect(updated).toMatchObject({
+      title: 'Quiz 1',
+      note: 'passed',
+      examDateLocal: '2024-02-01',
+      subjectNameSnapshot: 'History',
+    });
+    await expect(updateExam(db, id, { examDateLocal: '2024-02-02' })).rejects.toThrow(
+      /future/,
+    );
+  });
+
+  it('validates the subject and clears a snapshot once a live subject is linked', async () => {
+    const id = await storePastExam();
+    await expect(
+      addExam(db, { title: 'X', examDateLocal: '2099-01-01', subjectId: 'gone' }),
+    ).rejects.toThrow(/subject no longer exists/);
+    await expect(updateExam(db, id, { subjectId: 'gone' })).rejects.toThrow(
+      /subject no longer exists/,
+    );
+    const subject = await addSubject(db, { name: 'Maths' });
+    expect(await updateExam(db, id, { subjectId: subject.id })).toMatchObject({
+      subjectId: subject.id,
+      subjectNameSnapshot: null,
+    });
+    expect(await updateExam(db, id, { subjectId: null })).toMatchObject({
+      subjectId: null,
+      subjectNameSnapshot: null,
+    });
+  });
+
+  it('moves an exam to past on its own day, not the day before or after (6.4)', async () => {
+    await addExam(db, { title: 'Final', examDateLocal: '2099-06-10' });
+    const split = async (today: string) => [
+      (await upcomingExams(db, today)).length,
+      (await pastExams(db, today)).length,
+    ];
+    expect(await split('2099-06-09')).toEqual([1, 0]);
+    expect(await split('2099-06-10')).toEqual([0, 1]);
+    expect(await split('2099-06-11')).toEqual([0, 1]);
   });
 });
 
@@ -551,61 +682,10 @@ describe('TimerStateRepo (2.5, part 3)', () => {
   });
 });
 
-describe('SyncQueueRepo (2.5, part 4)', () => {
-  it('stores ONLY {day, tz, minutes} plus delivery bookkeeping (8.6)', async () => {
-    const record = await enqueueDailySummary(db, {
-      dayLocal: '2024-04-01',
-      tz: 'Europe/Berlin',
-      minutes: 360,
-    });
-    expect(Object.keys(record).sort()).toEqual(
-      ['attempts', 'dayLocal', 'id', 'minutes', 'status', 'syncedAt', 'tz'].sort(),
-    );
-    expect(record.id).toBe('2024-04-01');
-    expect(record.status).toBe('pending');
-
-    await expect(
-      enqueueDailySummary(db, { dayLocal: '2024-04-01', tz: 'Europe/Berlin', minutes: 1441 }),
-    ).rejects.toThrow(RepositoryError);
-    await expect(
-      enqueueDailySummary(db, { dayLocal: '2024-13-01', tz: 'Europe/Berlin', minutes: 10 }),
-    ).rejects.toThrow(RepositoryError);
-    await expect(
-      enqueueDailySummary(db, { dayLocal: '2024-04-01', tz: 'Not/AZone', minutes: 10 }),
-    ).rejects.toThrow(RepositoryError);
-  });
-
-  it('upserts by day, marks synced, records attempts, and re-pends corrections (15.4, 8.8)', async () => {
-    await enqueueDailySummary(db, { dayLocal: '2024-04-01', tz: 'UTC', minutes: 100 });
-    await enqueueDailySummary(db, { dayLocal: '2024-04-02', tz: 'UTC', minutes: 200 });
-
-    await markSynced(db, '2024-04-01');
-    await recordAttempt(db, '2024-04-01');
-    let all = await db.syncQueue.toArray();
-    expect(all.find((r) => r.dayLocal === '2024-04-01')).toMatchObject({
-      status: 'synced',
-      attempts: 1,
-    });
-    expect(await listPending(db)).toHaveLength(1);
-
-    // Downward correction of a synced day re-opens it.
-    await enqueueDailySummary(db, { dayLocal: '2024-04-01', tz: 'UTC', minutes: 90 });
-    all = await db.syncQueue.toArray();
-    expect(all.find((r) => r.dayLocal === '2024-04-01')?.status).toBe('pending');
-
-    await markSynced(db, '2024-04-01');
-    await markSynced(db, '2024-04-02');
-    expect(await clearSynced(db)).toBe(2);
-    await expect(removeEntry(db, '2024-04-01')).rejects.toThrow(RepositoryError);
-  });
-});
-
 describe('Error paths surface, never swallow (15.5, 3.6)', () => {
   it('propagates storage failures to the caller', async () => {
     const quotaError = new DOMException('Quota exceeded', 'QuotaExceededError');
-    const putSpy = vi
-      .spyOn(db.sessions, 'add')
-      .mockRejectedValueOnce(quotaError);
+    const putSpy = vi.spyOn(db.sessions, 'add').mockRejectedValueOnce(quotaError);
     const failed = addSession(db, {
       startedAtUtc: '2024-01-15T10:00:00Z',
       durationMin: 30,
@@ -637,9 +717,9 @@ describe('Error paths surface, never swallow (15.5, 3.6)', () => {
         source: 'manual',
       }),
     ).resolves.toBeTruthy(); // add path does not call put
-    await expect(
-      updateSession(db, 'nonexistent', { durationMin: 50 }),
-    ).rejects.toThrow(RepositoryError);
+    await expect(updateSession(db, 'nonexistent', { durationMin: 50 })).rejects.toThrow(
+      RepositoryError,
+    );
     failingPut.mockRestore();
 
     // Force failure inside a transactional multi-write (topic delete).

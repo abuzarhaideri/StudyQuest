@@ -1,29 +1,34 @@
 import type { Config } from 'tailwindcss';
 
 /**
- * StudyQuest design tokens.
- * Class-based dark mode ("dark" on <html>) so light, dark and system
- * preference can all be driven from the theme manager (product steering).
- * Colors are CSS variables defined in src/styles/globals.css so theme
- * switching never requires a rebuild.
+ * Colors are CSS variables from src/styles/globals.css, so switching theme never
+ * needs a rebuild. color-mix makes opacity modifiers such as `bg-primary/10` work:
+ * Tailwind cannot add alpha to a plain `var()` and silently drops those classes.
  */
+const token = (name: string) =>
+  `color-mix(in srgb, var(--color-${name}) calc(<alpha-value> * 100%), transparent)`;
+
 const config: Config = {
   darkMode: 'class',
   content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        background: 'var(--color-background)',
-        foreground: 'var(--color-foreground)',
-        card: 'var(--color-card)',
-        'card-foreground': 'var(--color-card-foreground)',
-        primary: 'var(--color-primary)',
-        'primary-foreground': 'var(--color-primary-foreground)',
-        muted: 'var(--color-muted)',
-        'muted-foreground': 'var(--color-muted-foreground)',
-        border: 'var(--color-border)',
-        accent: 'var(--color-accent)',
-        'accent-foreground': 'var(--color-accent-foreground)',
+        background: token('background'),
+        foreground: token('foreground'),
+        card: token('card'),
+        'card-foreground': token('card-foreground'),
+        primary: token('primary'),
+        'primary-foreground': token('primary-foreground'),
+        muted: token('muted'),
+        'muted-foreground': token('muted-foreground'),
+        border: token('border'),
+        'input-border': token('input-border'),
+        accent: token('accent'),
+        'accent-foreground': token('accent-foreground'),
+        danger: token('danger'),
+        'danger-surface': token('danger-surface'),
+        success: token('success'),
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],

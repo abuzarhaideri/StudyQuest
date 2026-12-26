@@ -1,60 +1,72 @@
+import type { Context, MiddlewareHandler } from 'hono';
+import type { AppEnv } from '../types/env.ts';
+import { ApiError } from '../utils/errors.ts';
+
+const WINDOW_SECONDS = 60;
+
 /**
- * Rate-limiting middleware using the Cloudflare Workers Rate Limiting API
- * binding (design §Security Design, Requirement 13.5).
- *
- * Uses the `RATE_LIMIT` binding declared in wrangler.toml.
- * If the binding is unavailable (local dev without the binding configured),
- * the middleware fails OPEN — the request proceeds — with a console warning.
- * This avoids crashing the app in local/test environments.
- *
- * Returns 429 with a `Retry-After: 60` header when the limit is exceeded.
+ * The network an address belongs to. One IPv6 connection usually owns a whole /64, so
+ * counting single addresses would limit nobody.
  */
-import type { Context, MiddlewareHandler, Next } from 'hono';
-import type { Env } from '../types/env.ts';
+export function networkOf(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [head, tail] = ip.toLowerCase().split('::');
+  const groups = head ? head.split(':') : [];
+  if (tail !== undefined) {
+    const last = tail ? tail.split(':') : [];
+    while (groups.length + last.length < 8) groups.push('0');
+    groups.push(...last);
+  }
+  const network = groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, ''));
+  return `${network.join(':')}::/64`;
+}
 
-export function rateLimitMiddleware(
-  key: (c: Context<{ Bindings: Env }>) => string,
-): MiddlewareHandler<{ Bindings: Env }> {
-  return async (c: Context<{ Bindings: Env }>, next: Next) => {
-    const limiter = c.env.RATE_LIMIT;
+function ipKey(c: Context<AppEnv>): string {
+  return `ip:${networkOf(c.req.header('CF-Connecting-IP') ?? 'unknown')}`;
+}
 
-    if (!limiter) {
-      // Fail open: binding absent in local/test environments.
-      console.warn(
-        '[rateLimit] RATE_LIMIT binding unavailable — skipping rate limit check',
-      );
-      return next();
-    }
+/** The signed-in user, or the IP on routes that run without authentication. */
+function callerKey(c: Context<AppEnv>): string {
+  const user: AppEnv['Variables']['user'] | undefined = c.get('user');
+  return user ? `user:${user.id}` : ipKey(c);
+}
 
-    const rateLimitKey = key(c);
+/** Limits themselves live in wrangler.toml. Every listed key must be under its limit. */
+const POLICIES = {
+  auth: { binding: 'RL_AUTH', keys: [ipKey], failOpen: false },
+  join: { binding: 'RL_JOIN', keys: [ipKey, callerKey], failOpen: false },
+  write: { binding: 'RL_WRITE', keys: [callerKey], failOpen: false },
+  sync: { binding: 'RL_SYNC', keys: [ipKey, callerKey], failOpen: false },
+  read: { binding: 'RL_READ', keys: [callerKey], failOpen: true },
+} as const;
 
-    let outcome: { success: boolean };
+export type RateLimitPolicy = keyof typeof POLICIES;
+
+/** Put this first on every route: `router.post('/', rateLimit('write'), ...)`. */
+export function rateLimit(policy: RateLimitPolicy): MiddlewareHandler<AppEnv> {
+  const { binding, keys, failOpen } = POLICIES[policy];
+
+  return async (c, next) => {
+    let allowed: boolean;
     try {
-      outcome = await limiter.limit({ key: rateLimitKey });
-    } catch (err) {
-      // Fail open on unexpected errors (e.g., binding misconfiguration).
-      console.warn('[rateLimit] Rate limit check failed, failing open:', err);
-      return next();
-    }
-
-    if (!outcome.success) {
-      c.res = new Response(
-        JSON.stringify({
-          ok: false,
-          code: 'RATE_LIMITED',
-          message: 'Too many requests',
-        }),
-        {
-          status: 429,
-          headers: {
-            'Content-Type': 'application/json',
-            'Retry-After': '60',
-          },
-        },
+      const limiter = c.env[binding];
+      if (!limiter) throw new Error('binding missing');
+      const outcomes = await Promise.all(
+        keys.map((key) => limiter.limit({ key: key(c) })),
       );
-      return;
+      allowed = outcomes.every((outcome) => outcome.success);
+    } catch {
+      console.error(
+        `[rateLimit] ${binding} unavailable, failing ${failOpen ? 'open' : 'closed'}`,
+      );
+      if (!failOpen) {
+        throw new ApiError('SERVICE_UNAVAILABLE', { retryAfterSeconds: WINDOW_SECONDS });
+      }
+      allowed = true;
     }
-
+    if (!allowed) {
+      throw new ApiError('RATE_LIMITED', { retryAfterSeconds: WINDOW_SECONDS });
+    }
     return next();
   };
 }

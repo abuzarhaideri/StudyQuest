@@ -1,0 +1,7 @@
+# Copy to .dev.vars (git-ignored) for local development with `wrangler dev`.
+# Any random strings work locally, e.g. the output of: openssl rand -base64 32
+SESSION_SECRET=replace-me-with-a-random-string
+PASSWORD_SECRET=replace-me-with-another-random-string
+# The web app's dev server, which is not on the API's own address.
+ALLOWED_ORIGINS=http://localhost:3000
+ENVIRONMENT=development

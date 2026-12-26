@@ -4,11 +4,7 @@
  */
 
 export type RepositoryErrorCode =
-  | 'VALIDATION'
-  | 'DUPLICATE_NAME'
-  | 'NOT_FOUND'
-  | 'OVERLAP'
-  | 'DATABASE';
+  'VALIDATION' | 'DUPLICATE_NAME' | 'NOT_FOUND' | 'OVERLAP' | 'DATABASE';
 
 export class RepositoryError extends Error {
   constructor(
@@ -33,13 +29,50 @@ export class DuplicateNameError extends RepositoryError {
   }
 }
 
-/** Overlapping manual session interval (3.8). */
+/** Overlapping session interval (3.8); the message names the conflicting session. */
 export class SessionOverlapError extends RepositoryError {
-  constructor(public readonly conflictingSessionId: string) {
-    super(
-      `The new session overlaps an existing session (id: ${conflictingSessionId}).`,
-      'OVERLAP',
-    );
+  constructor(
+    public readonly conflictingSessionId: string,
+    conflictLabel: string,
+  ) {
+    super(`This overlaps an existing session: ${conflictLabel}.`, 'OVERLAP');
     this.name = 'SessionOverlapError';
   }
+}
+
+function errorNames(err: unknown): string[] {
+  const names: string[] = [];
+  let current: unknown = err;
+  // Dexie wraps the browser's DOMException in `inner`.
+  for (let depth = 0; depth < 4 && current instanceof Object; depth++) {
+    const { name, inner } = current as { name?: unknown; inner?: unknown };
+    if (typeof name === 'string') names.push(name);
+    current = inner;
+  }
+  return names;
+}
+
+const UNAVAILABLE = [
+  'MissingAPIError',
+  'OpenFailedError',
+  'DatabaseClosedError',
+  'InvalidStateError',
+  'VersionError',
+  'UnknownError',
+];
+
+/**
+ * Text for the user: repository messages are already readable, storage
+ * failures get recovery guidance (15.5), anything else gets `fallback`.
+ */
+export function userMessage(err: unknown, fallback: string): string {
+  if (err instanceof RepositoryError) return err.message;
+  const names = errorNames(err);
+  if (names.includes('QuotaExceededError')) {
+    return `${fallback} Your device is out of storage space. Everything saved earlier is still here; free up some space and try again.`;
+  }
+  if (names.some((name) => UNAVAILABLE.includes(name))) {
+    return `${fallback} StudyQuest could not open its storage in this browser. Close other StudyQuest tabs, reload the page, and check that you are not in a private window that blocks storage.`;
+  }
+  return `${fallback} Please try again.`;
 }

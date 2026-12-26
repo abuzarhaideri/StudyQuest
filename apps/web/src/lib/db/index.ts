@@ -4,11 +4,7 @@
  */
 
 export { getDb, openDatabase, StudyQuestDatabase, DB_NAME, SCHEMA_V1 } from './db';
-export {
-  DEFAULT_PREFERENCES,
-  EMPTY_CHECKPOINTS,
-  CHECKPOINT_KEYS,
-} from './schema';
+export { DEFAULT_PREFERENCES, EMPTY_CHECKPOINTS, CHECKPOINT_KEYS } from './schema';
 export type {
   CheckpointKey,
   Checkpoints,
@@ -22,11 +18,7 @@ export type {
   TimerState,
   Topic,
 } from './schema';
-export type {
-  SessionInput,
-  SessionPatch,
-  SessionQuery,
-} from './sessions';
+export type { SessionInput, SessionPatch, SessionQuery } from './sessions';
 export {
   addSession,
   findConflicts,
@@ -73,22 +65,14 @@ export {
 } from './timerState';
 export type { TimerStartInput } from './timerState';
 export {
-  clearSynced,
-  enqueueDailySummary,
-  listAll,
-  listPending,
   markSynced,
+  pendingSummaries,
   recordAttempt,
-  removeEntry,
+  refreshSyncQueue,
+  syncedTodayCount,
 } from './syncQueue';
-export type { SyncQueueInput } from './syncQueue';
 export { seedDatabase } from './seed';
 export type { SeedOptions, SeedResult } from './seed';
-export {
-  isValidDayKey,
-  localDayOf,
-  runtimeTimezone,
-  todayLocal,
-} from './dayKey';
+export { isValidDayKey, localDayOf, runtimeTimezone, todayLocal } from './dayKey';
 export { TimezoneValidationError } from './dayKey';
 export { DuplicateNameError, RepositoryError, SessionOverlapError } from './errors';

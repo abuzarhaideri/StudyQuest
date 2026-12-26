@@ -1,64 +1,48 @@
-/**
- * CSRF protection middleware (design §Security Design, Requirement 13.6).
- *
- * Uses the double-submit cookie pattern:
- *   - `sq_csrf` cookie — a non-HttpOnly cookie set by the server so the
- *     client JS can read and forward its value.
- *   - `X-CSRF-Token` request header — must match the cookie value exactly.
- *
- * Additionally verifies that the Origin header (when present) belongs to
- * the ALLOWED_ORIGINS allowlist.
- *
- * Exempt methods: GET, HEAD, OPTIONS.
- * State-changing methods (POST, PUT, PATCH, DELETE) are checked.
- * Returns 403 on any CSRF mismatch.
- */
-import type { Context, MiddlewareHandler, Next } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
-import type { Env } from '../types/env.ts';
+import type { AppEnv } from '../types/env.ts';
+import { CSRF_COOKIE, setCsrfCookie } from '../utils/cookies.ts';
+import { createSignedToken, verifySignedToken } from '../utils/crypto.ts';
+import { ApiError } from '../utils/errors.ts';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-function getAllowedOrigins(env: Env): Set<string> {
-  const raw = env.ALLOWED_ORIGINS ?? '';
-  return new Set(
-    raw
-      .split(',')
-      .map((o) => o.trim())
-      .filter(Boolean),
-  );
+function requireSecret(c: Context<AppEnv>): string {
+  const secret = c.env.SESSION_SECRET;
+  if (!secret) {
+    console.error('[csrf] SESSION_SECRET is not configured');
+    throw new ApiError('SERVICE_UNAVAILABLE');
+  }
+  return secret;
 }
 
-export const csrfMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
-  c: Context<{ Bindings: Env }>,
-  next: Next,
-) => {
-  if (SAFE_METHODS.has(c.req.method)) {
-    return next();
+/**
+ * Signed double submit: the X-CSRF-Token header must equal the sq_csrf cookie, and
+ * the token must carry our signature so a planted cookie is not enough.
+ */
+export const csrf: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (SAFE_METHODS.has(c.req.method)) return next();
+
+  const secret = requireSecret(c);
+  const cookie = getCookie(c, CSRF_COOKIE);
+  const header = c.req.header('X-CSRF-Token');
+  if (!cookie || cookie !== header || !verifySignedToken(secret, cookie)) {
+    throw new ApiError('CSRF_INVALID');
   }
-
-  // Origin check — if the Origin header is present, it must be allowed.
-  const origin = c.req.header('Origin');
-  if (origin) {
-    const allowed = getAllowedOrigins(c.env);
-    if (!allowed.has(origin)) {
-      return c.json(
-        { ok: false, code: 'FORBIDDEN', message: 'Origin not allowed' },
-        403,
-      );
-    }
-  }
-
-  // Double-submit cookie check.
-  const cookieToken = getCookie(c, 'sq_csrf');
-  const headerToken = c.req.header('X-CSRF-Token');
-
-  if (!cookieToken || !headerToken || cookieToken !== headerToken) {
-    return c.json(
-      { ok: false, code: 'CSRF_INVALID', message: 'CSRF token mismatch' },
-      403,
-    );
-  }
-
   return next();
 };
+
+/**
+ * Returns the caller's CSRF token, setting the cookie. A still-valid token is kept
+ * so that opening a second tab does not invalidate the token the first one holds.
+ */
+export function issueCsrfToken(c: Context<AppEnv>): string {
+  const secret = requireSecret(c);
+  const existing = getCookie(c, CSRF_COOKIE);
+  const token =
+    existing && verifySignedToken(secret, existing)
+      ? existing
+      : createSignedToken(secret);
+  setCsrfCookie(c, token);
+  return token;
+}

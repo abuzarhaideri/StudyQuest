@@ -1,6 +1,8 @@
 # Development Status — StudyQuest
 
-## Current Phase: 2 — Local Database (complete; Phase 3 next)
+**As of 2026-12-26: phases 1 to 8 are built and tested locally. Nothing is deployed.** The current results are in the [last section](#phases-5-to-8-and-the-move-to-free-hosting); the sections before it are the record of earlier phases and describe files as they were then.
+
+## Phase 1 — Foundation
 
 ### Completed
 
@@ -60,18 +62,18 @@
 
 ### Verification Results (task 1.4)
 
-| Check | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | pass, exit 0, 0 problems |
-| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass, exit 0 |
-| Unit smoke | `npm run test:unit` | pass — 5/5 tests |
-| Integration smoke | `npm run test:integration` | pass — 4/4 tests |
-| Combined | `npm run test:unit:integration` | pass — 9/9 tests |
-| E2e smoke | `npm run test:e2e` | pass — 1/1 (Chromium headless, dev server auto-started) |
-| Format | `npm run format:check` | pass, all files formatted |
-| Web build | `npm run build` | pass, exit 0, static routes `/` and `/_not-found` |
+| Check                               | Command                         | Result                                                  |
+| ----------------------------------- | ------------------------------- | ------------------------------------------------------- |
+| Lint                                | `npm run lint`                  | pass, exit 0, 0 problems                                |
+| Typecheck (shared, api, web, tests) | `npm run typecheck`             | pass, exit 0                                            |
+| Unit smoke                          | `npm run test:unit`             | pass — 5/5 tests                                        |
+| Integration smoke                   | `npm run test:integration`      | pass — 4/4 tests                                        |
+| Combined                            | `npm run test:unit:integration` | pass — 9/9 tests                                        |
+| E2e smoke                           | `npm run test:e2e`              | pass — 1/1 (Chromium headless, dev server auto-started) |
+| Format                              | `npm run format:check`          | pass, all files formatted                               |
+| Web build                           | `npm run build`                 | pass, exit 0, static routes `/` and `/_not-found`       |
 
-- **Task 1.5 — Cloudflare Next.js hosting route verification** (Requirements 13.11, structure §12) — *manual-assisted research, no adapter installed, nothing deployed*
+- **Task 1.5 — Cloudflare Next.js hosting route verification** (Requirements 13.11, structure §12) — _manual-assisted research, no adapter installed, nothing deployed_
   - Installed versions confirmed: `next@15.5.29` (declared `^15.1.0`), `react@18.3.1`, `react-dom@18.3.1`, `typescript@5.9.3`; wrangler not yet installed.
   - `@opennextjs/cloudflare@1.20.20` peer range (`next: >=15.5.29 <16 || >=16.4.5`, `wrangler: ^4.148.0`) — installed Next.js 15.5.29 satisfies it exactly.
   - Options evaluated: vinext (Cloudflare's new default recommendation but **beta**, compatibility gaps, `cf` CLI toolchain — not adopted), `@opennextjs/cloudflare` (**chosen** — matches design Key Decision 5), static export (viable **fallback**; StudyQuest needs no frontend SSR since the API is a separate Hono Worker), `@cloudflare/next-on-pages` (**deprecated/archived — rejected**).
@@ -80,11 +82,11 @@
 
 ### Verification Results (task 1.5)
 
-| Check | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | pass, exit 0, 0 problems |
-| Typecheck | `npm run typecheck` | pass, exit 0 |
-| Unit tests | `npm run test:unit` | pass — 5/5 tests |
+| Check      | Command             | Result                   |
+| ---------- | ------------------- | ------------------------ |
+| Lint       | `npm run lint`      | pass, exit 0, 0 problems |
+| Typecheck  | `npm run typecheck` | pass, exit 0             |
+| Unit tests | `npm run test:unit` | pass — 5/5 tests         |
 
 ### Next
 
@@ -126,14 +128,14 @@ only `{dayLocal, tz, minutes}` plus delivery bookkeeping (privacy boundary held)
 
 ### Verification Results (Phase 2, run 2025-01 build)
 
-| Check | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | pass — 0 problems |
-| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
-| Unit tests | `npm run test:unit` | pass — 5/5 |
-| Integration tests | `npm run test:integration` | pass — 35/35 (db-migrations 5, db-repositories 26, shared-schemas 4) |
-| Full vitest run | `npx vitest run` | pass — 40/40, no unhandled rejections |
-| Web production build | `npm run build` | pass — exit 0, static routes `/` and `/_not-found` |
+| Check                               | Command                    | Result                                                               |
+| ----------------------------------- | -------------------------- | -------------------------------------------------------------------- |
+| Lint                                | `npm run lint`             | pass — 0 problems                                                    |
+| Typecheck (shared, api, web, tests) | `npm run typecheck`        | pass — exit 0                                                        |
+| Unit tests                          | `npm run test:unit`        | pass — 5/5                                                           |
+| Integration tests                   | `npm run test:integration` | pass — 35/35 (db-migrations 5, db-repositories 26, shared-schemas 4) |
+| Full vitest run                     | `npx vitest run`           | pass — 40/40, no unhandled rejections                                |
+| Web production build                | `npm run build`            | pass — exit 0, static routes `/` and `/_not-found`                   |
 
 No Cloudflare resources created or deployed. No D1 migrations touched (Phase 5+).
 
@@ -182,23 +184,23 @@ that delegates exclusively to `lib/db/timerState.ts`.
 
 ### Tests Created
 
-| File | Tests | Property tests |
-|---|---|---|
-| `tests/unit/calculations/intervals.test.ts` | 13 | 4 property runs (200 runs each) |
-| `tests/unit/calculations/dailyTotals.test.ts` | 14 | 4 property runs (Property 6a–d) |
-| `tests/unit/calculations/qualifyingDays.test.ts` | 18 | 3 property runs (Properties 1 & 2) |
-| `tests/unit/calculations/streaks.test.ts` | 21 | 4 property runs (Properties 3, 4, 5) |
-| `tests/unit/calculations/timerReducer.test.ts` | 29 | 3 property runs (Properties 7 & 8) |
+| File                                             | Tests | Property tests                       |
+| ------------------------------------------------ | ----- | ------------------------------------ |
+| `tests/unit/calculations/intervals.test.ts`      | 13    | 4 property runs (200 runs each)      |
+| `tests/unit/calculations/dailyTotals.test.ts`    | 14    | 4 property runs (Property 6a–d)      |
+| `tests/unit/calculations/qualifyingDays.test.ts` | 18    | 3 property runs (Properties 1 & 2)   |
+| `tests/unit/calculations/streaks.test.ts`        | 21    | 4 property runs (Properties 3, 4, 5) |
+| `tests/unit/calculations/timerReducer.test.ts`   | 29    | 3 property runs (Properties 7 & 8)   |
 
 ### Verification Results (Phase 3–4 batch)
 
-| Check | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | pass — 0 problems |
-| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
-| Unit tests | `npm run test:unit` | pass — **100/100** (95 new + 5 existing) |
-| Integration tests | `npm run test:integration` | pass — 35/35 (unchanged, no regressions) |
-| Web production build | `npm run build` | pass — exit 0 |
+| Check                               | Command                    | Result                                   |
+| ----------------------------------- | -------------------------- | ---------------------------------------- |
+| Lint                                | `npm run lint`             | pass — 0 problems                        |
+| Typecheck (shared, api, web, tests) | `npm run typecheck`        | pass — exit 0                            |
+| Unit tests                          | `npm run test:unit`        | pass — **100/100** (95 new + 5 existing) |
+| Integration tests                   | `npm run test:integration` | pass — 35/35 (unchanged, no regressions) |
+| Web production build                | `npm run build`            | pass — exit 0                            |
 
 Each fast-check property ran ≥ 200 iterations. No test was reported as passing without execution.
 
@@ -243,14 +245,14 @@ Each fast-check property ran ≥ 200 iterations. No test was reported as passing
 
 ### Verification Results (Tasks 3.3 & 3.4)
 
-| Check | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | pass — 0 problems |
-| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
-| Unit tests | `npm run test:unit` | pass — 100/100 (no regressions) |
-| Integration tests | `npm run test:integration` | pass — **54/54** (19 new + 35 existing) |
-| Web production build | `npm run build` | pass — exit 0; routes: `/`, `/_not-found`, `/sessions`, `/subjects`, `/subjects/[id]` |
-| E2e tests | `npm run test:e2e` | pass — **5/5** (1 existing home-page + 2 sessions + 2 subjects) |
+| Check                               | Command                    | Result                                                                                |
+| ----------------------------------- | -------------------------- | ------------------------------------------------------------------------------------- |
+| Lint                                | `npm run lint`             | pass — 0 problems                                                                     |
+| Typecheck (shared, api, web, tests) | `npm run typecheck`        | pass — exit 0                                                                         |
+| Unit tests                          | `npm run test:unit`        | pass — 100/100 (no regressions)                                                       |
+| Integration tests                   | `npm run test:integration` | pass — **54/54** (19 new + 35 existing)                                               |
+| Web production build                | `npm run build`            | pass — exit 0; routes: `/`, `/_not-found`, `/sessions`, `/subjects`, `/subjects/[id]` |
+| E2e tests                           | `npm run test:e2e`         | pass — **5/5** (1 existing home-page + 2 sessions + 2 subjects)                       |
 
 No Cloudflare resources created or deployed. No D1 migrations added.
 
@@ -282,14 +284,14 @@ No Cloudflare resources created or deployed. No D1 migrations added.
 
 ### Verification Results (Tasks 3.5, 3.6, 3.7)
 
-| Check | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | pass — 0 problems |
-| Typecheck (shared, api, web, tests) | `npm run typecheck` | pass — exit 0 |
-| Unit tests | `npm run test:unit` | pass — **100/100** (no regressions) |
-| Integration tests | `npm run test:integration` | pass — **64/64** (5 new timer-completion + 59 existing) |
-| Web production build | `npm run build` | pass — exit 0; routes: `/`, `/_not-found`, `/exams`, `/focus`, `/sessions`, `/subjects`, `/subjects/[id]` |
-| E2e tests | `npm run test:e2e` | pass — **13/13** (4 new: checkpoints×2, focus×3, exams×3; 5 existing) |
+| Check                               | Command                    | Result                                                                                                    |
+| ----------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Lint                                | `npm run lint`             | pass — 0 problems                                                                                         |
+| Typecheck (shared, api, web, tests) | `npm run typecheck`        | pass — exit 0                                                                                             |
+| Unit tests                          | `npm run test:unit`        | pass — **100/100** (no regressions)                                                                       |
+| Integration tests                   | `npm run test:integration` | pass — **64/64** (5 new timer-completion + 59 existing)                                                   |
+| Web production build                | `npm run build`            | pass — exit 0; routes: `/`, `/_not-found`, `/exams`, `/focus`, `/sessions`, `/subjects`, `/subjects/[id]` |
+| E2e tests                           | `npm run test:e2e`         | pass — **13/13** (4 new: checkpoints×2, focus×3, exams×3; 5 existing)                                     |
 
 Property 10 (checkpoint independence) validated with ≥100 fast-check runs (5/5 property test cases pass).  
 Timer expired-session creation (Requirements 5.6, 5.7) covered by integration test with mocked time rather than a 30-minute e2e wait.
@@ -299,33 +301,74 @@ No Cloudflare resources created or deployed. No D1 migrations added.
 ## Tasks 3.8, 4.3, 4.4, 4.5 — Completed
 
 ### 3.8 — Dashboard
+
 - `features/dashboard/DashboardView.tsx`, `features/dashboard/hooks/useDashboard.ts`
 - `app/page.tsx` — replaced placeholder with full dashboard
 - Today's minutes progress, 7-day bar chart (Recharts), streak, XP, next exam card
 - Loading/empty/error states; recomputes from full history
 
 ### 4.3 — Sync-queue computation
+
 - `lib/calculations/syncSummary.ts` — `computeSyncEntries` (pure, midnight-split, no extra fields)
 - `features/gamification/hooks/useSyncQueue.ts` — enqueue hook
 - `tests/unit/calculations/syncSummary.test.ts` — midnight split, overlap-once, field-only, cap/sanity
 
 ### 4.4 — Analytics views
+
 - `features/analytics/AnalyticsView.tsx`, `features/analytics/hooks/useAnalytics.ts`
 - `components/charts/DailyStudyChart.tsx`, `WeeklyStudyChart.tsx`, `SubjectMinutesChart.tsx` (Recharts)
 - `app/analytics/page.tsx` — route `/analytics`
 - Date range selector (7d/30d/90d/all), daily/weekly/subject charts, sanity flags, empty states
 
 ### 4.5 — CSV export
+
 - `lib/calculations/csvExport.ts` — `exportSessionsToCsv` + `downloadCsv` (browser-only)
 - Proper CSV escaping (commas, quotes, newlines); documented column schema
 - `tests/unit/calculations/csvExport.test.ts` — Property 13 round-trip (≥100 fast-check runs) + edge cases
 
 ### Verification
-| Check | Result |
-|---|---|
-| lint | ✅ 0 problems |
-| typecheck | ✅ |
-| test:unit | ✅ 134/134 |
-| test:integration | ✅ 64/64 |
-| build | ✅ routes: /, /analytics, /exams, /focus, /sessions, /subjects, /subjects/[id] |
-| test:e2e | ✅ 21/21 |
+
+| Check            | Result                                                                         |
+| ---------------- | ------------------------------------------------------------------------------ |
+| lint             | ✅ 0 problems                                                                  |
+| typecheck        | ✅                                                                             |
+| test:unit        | ✅ 134/134                                                                     |
+| test:integration | ✅ 64/64                                                                       |
+| build            | ✅ routes: /, /analytics, /exams, /focus, /sessions, /subjects, /subjects/[id] |
+| test:e2e         | ✅ 21/21                                                                       |
+
+## Phases 5 to 8 and the move to free hosting
+
+### What was built
+
+- **Phase 5, accounts:** D1 migrations, the Hono API with sessions, CSRF protection, rate limits and one error format, profile and account deletion, and the web app's API client.
+- **Phase 6, social features:** friends, groups with join codes, leaderboards labelled "Self-reported", XP and streaks computed on the server, and background sync of daily totals.
+- **Phase 7, app:** layout from 320 px, light and dark themes, settings, local deletion, installation, offline use and an update prompt.
+- **Phase 8, checks:** unit, integration and browser suites, [security and privacy review](SECURITY_REVIEW.md), accessibility tests and the [deployment guide](DEPLOYMENT.md).
+- **Free hosting:** the site and the API became one Cloudflare Worker, and password hashing moved into the browser, because the free plan allows 10 ms of CPU time per request.
+- **Restore from a backup** in Settings.
+
+### Results on 2026-12-26
+
+| Check                           | Command                 | Result                                                                                          |
+| ------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
+| Lint                            | `npm run lint`          | pass                                                                                            |
+| Types, all packages and tests   | `npm run typecheck`     | pass                                                                                            |
+| Formatting                      | `npm run format:check`  | pass                                                                                            |
+| Unit and integration tests      | `npx vitest run`        | 709 of 709                                                                                      |
+| Browser tests (Chromium)        | `npm run test:e2e`      | 158 of 158                                                                                      |
+| Production build                | `npm run build`         | pass, 15 static pages                                                                           |
+| README steps in a fresh copy    | install, migrate, build | pass                                                                                            |
+| Line coverage of calculations   | vitest with v8          | web 100 %, shared 100 %, timer reducer 98 %, API services 99 %                                  |
+| Known vulnerabilities           | `npm audit --omit=dev`  | 0 (some remain in wrangler's local tooling, which is not deployed)                              |
+| CPU time per API request, local | separate measurement    | about 2 ms (session), 3 ms (sign-in, leaderboard with 2,000 users), 5 ms (sync with 1,000 days) |
+
+### Still open
+
+- **8.2** asks for a green run in CI. The suite is green locally; the project has no CI.
+- **8.5** asks for a manual screen-reader pass. Only the automated accessibility and keyboard tests were done.
+- **8.8 and 8.9**, Cloudflare resources and deployment, need the owner's account and approval.
+
+### Not tested
+
+Safari and Firefox, real phones, high-contrast mode, and anything on Cloudflare's own servers. The changes for free hosting were reviewed by their author only.

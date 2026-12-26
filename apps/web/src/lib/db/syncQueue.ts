@@ -1,116 +1,140 @@
 /**
  * Sync-queue repository (Requirements 8.6, 15.4; design §3.1).
  *
- * Entries are keyed by local day and contain ONLY {dayLocal, tz,
- * minutes} plus delivery bookkeeping (status, syncedAt, attempts).
- * No session, subject, topic, note or analytics field can be stored
- * here — this is the single cloud-bound data path (14.3).
+ * One entry per local day with {dayLocal, tz, minutes} plus delivery bookkeeping.
+ * No session, subject, topic, note or analytics field is stored here: this is the
+ * single cloud-bound data path (14.3).
  */
 
-import { MAX_DAILY_MINUTES } from '@studyquest/shared';
+import { DailySummaryRequest, type DailySummary } from '@studyquest/shared';
+import { computeSyncEntries } from '../calculations/syncSummary';
 import type { StudyQuestDatabase } from './db';
-import { assertValidTimezone, isValidDayKey } from './dayKey';
-import { RepositoryError } from './errors';
 import type { SyncQueueRecord } from './schema';
 
-export interface SyncQueueInput {
-  dayLocal: string;
-  tz: string;
-  minutes: number;
+const NOT_DELIVERED = { status: 'pending', syncedAt: null, attempts: 0 } as const;
+
+function toSummary({ dayLocal, tz, minutes }: SyncQueueRecord): DailySummary {
+  return { day: dayLocal, tz, minutes };
 }
 
-function assertInput(input: SyncQueueInput): void {
-  if (!isValidDayKey(input.dayLocal)) {
-    throw new RepositoryError(
-      `dayLocal must be a real YYYY-MM-DD date (got "${input.dayLocal}").`,
-      'VALIDATION',
-    );
-  }
-  assertValidTimezone(input.tz);
-  if (
-    !Number.isInteger(input.minutes) ||
-    input.minutes < 0 ||
-    input.minutes > MAX_DAILY_MINUTES
-  ) {
-    throw new RepositoryError(
-      `minutes must be an integer between 0 and ${MAX_DAILY_MINUTES}.`,
-      'VALIDATION',
-    );
-  }
+/** An attempt whose response got lost may have been stored, so it counts as delivered. */
+function mayBeOnServer(record: SyncQueueRecord): boolean {
+  return record.syncedAt !== null || record.attempts > 0;
 }
 
-/** Upserts the entry for a local day (last write wins; 8.8). */
-export async function enqueueDailySummary(
-  db: StudyQuestDatabase,
-  input: SyncQueueInput,
-): Promise<SyncQueueRecord> {
-  assertInput(input);
-  return db.transaction('rw', db.syncQueue, async () => {
-    const existing = await db.syncQueue.get(input.dayLocal);
-    const record: SyncQueueRecord = {
-      id: input.dayLocal,
-      dayLocal: input.dayLocal,
-      tz: input.tz,
-      minutes: input.minutes,
-      status: existing?.status ?? 'pending',
-      syncedAt: existing?.syncedAt ?? null,
-      attempts: existing?.attempts ?? 0,
-      // A corrected total for an already-synced day must re-sync.
-      ...(existing?.status === 'synced' && existing.minutes !== input.minutes
-        ? { status: 'pending' as const }
-        : {}),
-    };
-    await db.syncQueue.put(record);
-    return record;
+/**
+ * Brings the queue in line with the full session history. Days whose minutes or
+ * timezone changed become pending again; days that lost all their study time are
+ * corrected to 0 minutes if the server may know them, and dropped otherwise.
+ *
+ * Reading and writing share one transaction, so a session saved meanwhile (also in
+ * another tab) can never be overwritten with an outdated total.
+ */
+export async function refreshSyncQueue(db: StudyQuestDatabase): Promise<void> {
+  await db.transaction('rw', db.sessions, db.syncQueue, async () => {
+    const [sessions, records] = await Promise.all([
+      db.sessions.toArray(),
+      db.syncQueue.toArray(),
+    ]);
+    const queued = new Map(records.map((record) => [record.dayLocal, record]));
+    const changed: SyncQueueRecord[] = [];
+
+    for (const { day, tz, minutes } of computeSyncEntries(sessions)) {
+      const existing = queued.get(day);
+      queued.delete(day);
+      if (existing?.minutes === minutes && existing.tz === tz) continue;
+      changed.push({
+        ...(existing ?? { id: day, dayLocal: day, ...NOT_DELIVERED }),
+        tz,
+        minutes,
+        status: 'pending',
+      });
+    }
+
+    const emptied = [...queued.values()];
+    for (const record of emptied.filter(mayBeOnServer)) {
+      if (record.minutes !== 0)
+        changed.push({ ...record, minutes: 0, status: 'pending' });
+    }
+
+    await db.syncQueue.bulkPut(changed);
+    await db.syncQueue.bulkDelete(
+      emptied.filter((record) => !mayBeOnServer(record)).map(({ id }) => id),
+    );
   });
 }
 
-export function listPending(db: StudyQuestDatabase): Promise<SyncQueueRecord[]> {
-  return db.syncQueue.where('status').equals('pending').sortBy('dayLocal');
+/**
+ * Summaries not yet delivered for this account, newest day first. Days the API can
+ * never accept (such as dates from a badly set clock) are left out, because they
+ * would use up the daily submission limit for nothing.
+ */
+export async function pendingSummaries(
+  db: StudyQuestDatabase,
+  accountId: string,
+): Promise<DailySummary[]> {
+  const records = await db.syncQueue.toArray();
+  return records
+    .filter(
+      (record) => record.status === 'pending' || record.syncedAccountId !== accountId,
+    )
+    .map(toSummary)
+    .filter((summary) => DailySummaryRequest.safeParse(summary).success)
+    .sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
-export function listAll(db: StudyQuestDatabase): Promise<SyncQueueRecord[]> {
-  return db.syncQueue.orderBy('dayLocal').toArray();
-}
-
-/** Marks a day as delivered (idempotent; 8.9). */
+/**
+ * Records that `sent` was accepted for the account. The day only counts as synced if
+ * it still has the values that were sent; if it changed while the request was under
+ * way, it stays pending so that the correction follows. A missing record means that the
+ * user deleted the data on this device, which must not change the online score (11.4).
+ */
 export async function markSynced(
   db: StudyQuestDatabase,
-  dayLocal: string,
+  accountId: string,
+  sent: DailySummary,
 ): Promise<void> {
-  const now = new Date().toISOString();
-  await db.syncQueue.update(dayLocal, { status: 'synced', syncedAt: now });}
+  await db.transaction('rw', db.syncQueue, async () => {
+    const existing = await db.syncQueue.get(sent.day);
+    if (!existing) return;
+    const unchanged = existing.minutes === sent.minutes && existing.tz === sent.tz;
+    await db.syncQueue.put({
+      ...existing,
+      status: unchanged ? 'synced' : 'pending',
+      syncedAt: new Date().toISOString(),
+      syncedAccountId: accountId,
+    });
+  });
+}
 
-/** Records a delivery attempt (retry bookkeeping, 15.4). */
+/**
+ * Counts a delivery attempt (15.4). Call it before sending, see `mayBeOnServer`.
+ * Returns false, and nothing may be sent, if the day is no longer in the queue.
+ */
 export async function recordAttempt(
   db: StudyQuestDatabase,
-  dayLocal: string,
-): Promise<void> {
-  const existing = await db.syncQueue.get(dayLocal);
-  if (!existing) {
-    throw new RepositoryError(
-      `No sync-queue entry for ${dayLocal}.`,
-      'NOT_FOUND',
-    );
-  }
-  await db.syncQueue.update(dayLocal, { attempts: existing.attempts + 1 });
+  day: string,
+): Promise<boolean> {
+  const found = await db.syncQueue
+    .where('id')
+    .equals(day)
+    .modify((record) => {
+      record.attempts += 1;
+    });
+  return found > 0;
 }
 
-export async function removeEntry(
+/** How many days were delivered for this account during the current UTC day. */
+export async function syncedTodayCount(
   db: StudyQuestDatabase,
-  dayLocal: string,
-): Promise<void> {
-  const existing = await db.syncQueue.get(dayLocal);
-  if (!existing) {
-    throw new RepositoryError(
-      `No sync-queue entry for ${dayLocal}.`,
-      'NOT_FOUND',
-    );
-  }
-  await db.syncQueue.delete(dayLocal);
-}
-
-/** Removes every successfully-synced entry (housekeeping). */
-export async function clearSynced(db: StudyQuestDatabase): Promise<number> {
-  return db.syncQueue.where('status').equals('synced').delete();
+  accountId: string,
+  nowMs: number,
+): Promise<number> {
+  const utcDay = new Date(nowMs).toISOString().slice(0, 10);
+  return db.syncQueue
+    .filter(
+      (record) =>
+        record.syncedAccountId === accountId && record.syncedAt?.slice(0, 10) === utcDay,
+    )
+    .count();
 }

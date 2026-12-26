@@ -41,7 +41,11 @@ export async function seedDatabase(
   const sessions: StudySession[] = [];
 
   for (const spec of options.subjects ?? [
-    { name: 'Mathematics', color: '#3b82f6', topics: [{ name: 'Calculus' }, { name: 'Linear Algebra' }] },
+    {
+      name: 'Mathematics',
+      color: '#3b82f6',
+      topics: [{ name: 'Calculus' }, { name: 'Linear Algebra' }],
+    },
     { name: 'Physics', color: '#f59e0b', topics: [{ name: 'Mechanics' }] },
   ]) {
     const subject = await addSubject(db, {

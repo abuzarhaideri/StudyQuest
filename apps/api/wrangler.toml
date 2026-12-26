@@ -1,17 +1,51 @@
-name = "studyquest-api"
+# One Worker is the whole site: Cloudflare serves the exported web app as files, and the
+# code answers the API routes only.
+name = "studyquest"
 main = "src/index.ts"
-compatibility_date = "2024-11-01"
+compatibility_date = "2025-09-01"
+# node:crypto is used for hashes and random tokens.
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "../web/out"
+not_found_handling = "404-page"
+# Requests for files are free and unlimited. Those listed here run the Worker and count
+# towards the free plan's 100,000 requests per day.
+run_worker_first = ["/v1/*", "/health"]
+
+# Secrets never go in this file. In production SESSION_SECRET and PASSWORD_SECRET are set
+# with `wrangler secret put`; locally copy .dev.vars.example to .dev.vars.
+[vars]
+ENVIRONMENT = "production"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "studyquest"
 database_id = "placeholder-replace-at-deploy"
+migrations_dir = "../../database/migrations"
 
-[[unsafe.bindings]]
-type = "ratelimit"
-name = "RATE_LIMIT"
-namespace_id = "placeholder"
+# Counters are per namespace_id, which must be unique within the Cloudflare account.
+[[ratelimits]]
+name = "RL_AUTH"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
 
-[unsafe.bindings.simple]
-limit = 60
-period = 60
+[[ratelimits]]
+name = "RL_JOIN"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "RL_WRITE"
+namespace_id = "1003"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "RL_SYNC"
+namespace_id = "1004"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "RL_READ"
+namespace_id = "1005"
+simple = { limit = 60, period = 60 }

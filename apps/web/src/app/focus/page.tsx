@@ -7,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function FocusPage() {
-  return (
-    <div>
-      <TimerView />
-    </div>
-  );
+  return <TimerView />;
 }

@@ -1,85 +1,103 @@
-# Deployment — StudyQuest
+# Deployment
 
-> Adapter decision (task 1.5) is recorded below. Full deployment runbooks are completed in task 8.7.
+StudyQuest runs on Cloudflare as one Worker with one D1 database, on the free plan. **Nothing has been deployed yet.** The steps marked ☁ need a Cloudflare account and have not been run; everything else was tried locally on 2026-12-25.
 
-## Hosting Architecture (decided in task 1.5)
+| Part     | Runs as                                         | Configuration              |
+| -------- | ----------------------------------------------- | -------------------------- |
+| Web app  | static files of the Worker, from `apps/web/out` | `apps/web/public/_headers` |
+| API      | code of the same Worker, for `/v1/*` only       | `apps/api/wrangler.toml`   |
+| Database | D1, bound as `DB`                               | `database/migrations`      |
 
-- **Frontend:** Next.js 15 App Router app deployed to **Cloudflare Workers via the OpenNext Cloudflare adapter (`@opennextjs/cloudflare`)**, using the Workers **Node.js runtime** (not the Edge runtime) and Workers static assets.
-- **API:** separate Cloudflare Worker (Hono), `DB` (D1) and `RATE_LIMIT` bindings.
-- **Database:** Cloudflare D1; migrations in `database/migrations/`, applied with `wrangler d1 migrations apply`.
+## What it costs
 
-### Why `@opennextjs/cloudflare`
+Nothing, as long as the account stays on the **Workers Free** plan. When a limit is reached, requests fail until it resets; there is no bill. Do not choose the paid plan, and do not add a payment method. According to Cloudflare's product page none is needed. If the sign-up asks for a card anyway, stop there.
 
-1. It is the supported, non-beta path for server-rendered Next.js on Cloudflare Workers, and it is the adapter assumed by the approved design (Key Decision 5).
-2. The installed Next.js version satisfies the adapter's peer range exactly (see matrix below).
-3. It runs the full Node.js runtime with `nodejs_compat`, supporting App Router, route handlers, SSR, middleware, ISR, PPR and `'use cache'` — leaving room for future server-side frontend features without a hosting re-architecture.
-4. It integrates with Workers bindings and Wrangler, the same toolchain as the Hono API (single `wrangler` workflow for both Workers).
+| Free limit                          | What it means here                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 10 ms CPU time per API request      | Measured locally: 2 to 5 ms, including the local database, with 2,000 users and a history of 1,000 days             |
+| 100,000 API requests per day        | Pages and other files do not count. Above it, accounts and leaderboards stop until midnight UTC; studying continues |
+| 5 million rows read per day (D1)    | A leaderboard view reads one row per user                                                                           |
+| 100,000 rows written per day (D1)   | Sending one day's total writes a handful of rows                                                                    |
+| 500 MB per database, 7 days of undo | Far more than daily totals need                                                                                     |
 
-## Version Matrix (consulted 2026-02, task 1.5)
+The limits are from Cloudflare's documentation as of December 2026. Cloudflare can change or end free services. Two things soften that: users can move their study data with a backup, and the site is plain files plus a small API.
 
-| Component | Installed / required | Source of truth |
-|---|---|---|
-| Next.js (resolved in repo) | **15.5.29** (declared `^15.1.0` in `apps/web/package.json`) | `npm ls next` |
-| React / React DOM | 18.3.1 | `npm ls react react-dom` |
-| TypeScript | 5.9.3 | `npm ls typescript` |
-| `@opennextjs/cloudflare` (latest) | 1.20.20 — peer deps: `next: >=15.5.29 <16 \|\| >=16.4.5`, `wrangler: ^4.148.0` | `npm view @opennextjs/cloudflare` |
-| OpenNext supported Next.js versions | "All minor and patch versions of Next.js 16 and the latest minor of Next.js 15"; Next.js 14 EOL | opennext.js.org/cloudflare |
+## First deployment
 
-**Compatibility verdict:** installed Next.js **15.5.29** is exactly the minimum of the supported 15.x minor, so `@opennextjs/cloudflare@1.20.20` is compatible today. ⚠️ The 15.x floor moves with Next.js security releases — before any deployment, re-run `npm view @opennextjs/cloudflare peerDependencies` and keep the resolved Next.js at or above that floor (pin `next` in `apps/web/package.json` if needed). Wrangler must be `^4.148.0` when installed (not yet installed at time of writing).
+Run everything in `apps/api`, after `npm install` in the project folder.
 
-### Options evaluated
+1. ☁ **Sign in and create the database.**
 
-#### a) vinext (Cloudflare, Vite-based Next.js reimplementation)
+   ```bash
+   npx wrangler login
+   npx wrangler d1 create studyquest
+   ```
 
-Cloudflare's Workers docs now present vinext as the **default recommended** way to run Next.js on Workers, but the same docs state **vinext is in beta** and require a compatibility check (`npx vinext check`) plus a review of the compatibility dashboard before adopting it for a production application. It aims to support Next.js 14+, supports App Router, RSC, Server Actions, SSR, ISR, middleware, static export and Workers bindings, but notes "known compatibility gaps in newer App Router behavior". It also uses `cloudflare.config.ts` and the `cf` CLI instead of Wrangler — a different toolchain from the Hono API's Wrangler workflow.
+   Put the printed id into `database_id` in `wrangler.toml`. The id is not a secret.
 
-**Decision: not adopted now.** Beta status, documented App Router compatibility gaps, and the split toolchain outweigh its advantages for a project whose frontend is a client-heavy local-first PWA. Re-evaluate when vinext exits beta and its compatibility dashboard shows full green for the Next.js version in use.
+2. **Check the name.** The site will be at `https://<name>.<account>.workers.dev`, with `name` from `wrangler.toml`. Choose it now: study data in the browser belongs to the address, so after a change every user has to move their data with a backup. If the account has other Workers, make sure that none uses the same `namespace_id`s for `[[ratelimits]]`.
 
-#### b) `@opennextjs/cloudflare` (chosen)
+3. **Create the two secrets and keep a copy of the second one.**
 
-See rationale above. Deploy target: Workers with static assets, Node.js runtime (`nodejs_compat` compatibility flag), Wrangler ≥ 4.148.0. Incremental cache (only needed if ISR is ever used) via a KV binding or an external cache provider — not needed initially since the frontend is client-rendered and local-first.
+   ```bash
+   openssl rand -base64 32   # SESSION_SECRET
+   openssl rand -base64 32   # PASSWORD_SECRET
+   ```
 
-#### c) Static export (`output: 'export'`) — **fallback**
+   | Secret            | If it is lost or changed                                                   |
+   | ----------------- | -------------------------------------------------------------------------- |
+   | `SESSION_SECRET`  | Nothing happens. Open pages fetch a new CSRF token                         |
+   | `PASSWORD_SECRET` | **Nobody can sign in any more, for good.** Cloudflare never shows it again |
 
-Architecturally viable for StudyQuest because all private data is client-side (IndexedDB) and all server work lives in the separate Hono API. Limitations: no SSR, no ISR, no middleware, no Server Actions, no dynamic (per-request) route handlers — `app/api/*` routes are excluded from static builds entirely. Served as plain static assets from Workers (or Pages) with `_redirects`/`_headers` handling. **Fallback if the OpenNext adapter becomes incompatible or problematic**; also the simplest escape hatch since nothing in the approved design requires frontend server-side rendering.
+   Store `PASSWORD_SECRET` in a password manager or on paper, not in this project.
 
-#### d) `@cloudflare/next-on-pages` — **deprecated, do not adopt**
+4. ☁ **Create the tables, deploy, and set the secrets.**
 
-The package is deprecated and its repository is archived (GitHub warning: "The @cloudflare/next-on-pages package is deprecated and this repository is archived"). It only supported the Edge runtime with restricted Node.js APIs and an incomplete Next.js feature set. Do not use for any StudyQuest deployment.
+   ```bash
+   npx wrangler d1 migrations apply studyquest --remote
+   npm run build --workspace @studyquest/web --prefix ../..
+   npx wrangler deploy
+   npx wrangler secret put SESSION_SECRET
+   npx wrangler secret put PASSWORD_SECRET
+   ```
 
-### Risks
+   Until both secrets are set, signing in answers with 503.
 
-- OpenNext 15.x floor rises with security releases → keep Next.js updated to the latest 15.5.x patch (or move to Next 16, which is fully supported).
-- Cloudflare is steering toward vinext as its long-term Next.js story; OpenNext remains maintained and is the mature choice today, but re-verify status at deployment time (task 8.7).
-- Wrangler peer requirement `^4.148.0` must be respected when the API Worker tooling is installed (task 5.1).
+5. ☁ **Try it.**
+   - `/health` answers `{"status":"ok"}`.
+   - Register, add a session, and see the total on the leaderboard after a refresh.
+   - In the browser's developer tools, `sq_session` is `HttpOnly` and `Secure`, and the page has the headers from `_headers`.
+   - Install the app, go offline, and open the dashboard.
+   - Sign in on the oldest phone you can find. The password step runs on the phone and has only been timed on a fast laptop.
+   - In the Cloudflare dashboard, look at the Worker's CPU time. It should stay well below 10 ms.
+   - Send more than ten wrong sign-ins within a minute. The answer must become 429, which shows that the rate limits work on the free plan. Cloudflare's documentation does not say so explicitly.
 
-### Deployment decision rule (gate for tasks 8.7–8.9)
+## Later deployments
 
-1. Re-check `npm view @opennextjs/cloudflare peerDependencies` vs the resolved `next` version.
-2. If incompatible and a compatible pair cannot be achieved, fall back to static export (option c).
-3. No deployment, Cloudflare resource creation, or paid infrastructure without explicit user approval.
+- Run all checks from the [README](../README.md#check-your-changes) first.
+- Order: migrations, then the web build, then `wrangler deploy`. Add new migration files; never change one that was applied.
+- `wrangler deploy` uploads whatever is in `apps/web/out`. Always build right before it.
+- Open pages offer the new version by themselves.
+- `npx wrangler rollback` returns to the previous version of both parts. Migrations are not undone by it.
 
-## Sources consulted (task 1.5)
+## Saving the accounts
 
-- OpenNext Cloudflare adapter docs — supported runtimes, features, Next.js versions: https://opennext.js.org/cloudflare
-- Cloudflare Workers docs — Next.js framework guide (vinext recommendation, beta status, feature table): https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/
-- Cloudflare Workers docs — Vercel-to-Workers Next.js migration (vinext, Next 14+ aim, `npx vinext check`): https://developers.cloudflare.com/workers/static-assets/migration-guides/vercel-to-workers/nextjs/
-- Cloudflare blog — OpenNext adapter announcement for Workers: https://blog.cloudflare.com/deploying-nextjs-apps-to-cloudflare-workers-with-the-opennext-adapter/
-- Cloudflare blog — vinext introduction / Vinext 1.0: https://blog.cloudflare.com/vinext-nextjs-on-vite/
-- cloudflare/next-on-pages repository (deprecated/archived warning): https://github.com/cloudflare/next-on-pages
-- Cloudflare Pages docs — deploy a static Next.js site: https://developers.cloudflare.com/pages/framework-guides/nextjs/deploy-a-static-nextjs-site/
-- `npm view @opennextjs/cloudflare` (version 1.20.20, peer dependency ranges) and `npm ls next react react-dom typescript` in the workspace.
-
-## Local Development
+Study data is not in the cloud, so only accounts, friends, groups and scores can be lost here. D1 can go back up to 7 days by itself. For anything older, save a copy now and then, and before every migration:
 
 ```bash
-npm install
-# API: wrangler dev with local D1 (no Cloudflare credentials required)
-# Web: local dev server, NEXT_PUBLIC_API_BASE_URL pointed at wrangler dev
+npx wrangler d1 export studyquest --remote --output ~/studyquest-$(date +%F).sql
 ```
 
-## Production
+The file contains usernames and password hashes. Keep it private and out of this project.
 
-- Deploy via Wrangler; apply migrations with `wrangler d1 migrations apply`.
-- Secrets stored with `wrangler secret put` only; never committed.
-- **No deployment or paid infrastructure without explicit user approval.**
+## Preview environment
+
+Create a second database, then add an `[env.preview]` section to `wrangler.toml`. Bindings and variables are not inherited, so repeat all of them: `assets`, `d1_databases`, `ratelimits` with other `namespace_id`s, and `vars`. Deploy with `--env preview` and set both secrets for it as well. Never point a preview at the production database.
+
+## If Cloudflare is no longer an option
+
+The web app can be served by any host for static files, though without accounts. For the API, the best free alternative found was Vercel Hobby (non-commercial use only) with a Turso database. The database code in `apps/api/src/utils/sql.ts` and the rate limits would have to be adapted. This has not been tried.
+
+## Why not a Next.js adapter
+
+An earlier plan used `@opennextjs/cloudflare`. It was dropped because all pages are static: exported files are free to serve, need no second Worker, and do not depend on an adapter that requires newer Node.js and wrangler versions than this project.

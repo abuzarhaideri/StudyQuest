@@ -1,18 +1,15 @@
 import type { NextConfig } from 'next';
 
 /**
- * StudyQuest web app configuration.
- *
- * Cloudflare hosting note (structure steering §12):
- * The deployment route is @opennextjs/cloudflare (OpenNext adapter for
- * Cloudflare Workers), which targets the standard Next.js server build.
- * To stay compatible with that adapter, this config avoids features it
- * does not support (e.g. `output: "standalone"` is NOT used; the adapter
- * consumes the default `.next` build output). The full deploy pipeline is
- * set up in a later task; nothing here creates Cloudflare resources.
+ * Every page is static, so the build is exported to `out/` as plain files. Cloudflare
+ * serves those free of charge and without running any code. Response headers come from
+ * public/_headers.
  */
 const nextConfig: NextConfig = {
+  output: 'export',
   reactStrictMode: true,
+  // The dev badge sits on top of the phone navigation bar.
+  devIndicators: false,
 };
 
 export default nextConfig;

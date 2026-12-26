@@ -35,7 +35,15 @@ describe('fresh (v0) database opens at schema version 1', () => {
     expect(db.verno).toBe(1);
     const names = db.tables.map((t) => t.name).sort();
     expect(names).toEqual(
-      ['exams', 'preferences', 'sessions', 'subjects', 'syncQueue', 'timerState', 'topics'].sort(),
+      [
+        'exams',
+        'preferences',
+        'sessions',
+        'subjects',
+        'syncQueue',
+        'timerState',
+        'topics',
+      ].sort(),
     );
   });
 
@@ -63,7 +71,12 @@ describe('fresh (v0) database opens at schema version 1', () => {
       subjectId: 's1',
       name: 'Calculus',
       note: null,
-      checkpoints: { earlyBird: false, intermediate: false, revisionDone: false, pro: false },
+      checkpoints: {
+        earlyBird: false,
+        intermediate: false,
+        revisionDone: false,
+        pro: false,
+      },
       createdAt: new Date().toISOString(),
     });
     await expect(
@@ -72,7 +85,12 @@ describe('fresh (v0) database opens at schema version 1', () => {
         subjectId: 's1',
         name: 'Calculus',
         note: null,
-        checkpoints: { earlyBird: false, intermediate: false, revisionDone: false, pro: false },
+        checkpoints: {
+          earlyBird: false,
+          intermediate: false,
+          revisionDone: false,
+          pro: false,
+        },
         createdAt: new Date().toISOString(),
       }),
     ).rejects.toThrow();
@@ -83,7 +101,12 @@ describe('fresh (v0) database opens at schema version 1', () => {
         subjectId: 'other-subject',
         name: 'Calculus',
         note: null,
-        checkpoints: { earlyBird: false, intermediate: false, revisionDone: false, pro: false },
+        checkpoints: {
+          earlyBird: false,
+          intermediate: false,
+          revisionDone: false,
+          pro: false,
+        },
         createdAt: new Date().toISOString(),
       }),
     ).resolves.toBe('t3');
@@ -116,7 +139,12 @@ describe('reopen preserves version-1 data without re-upgrade', () => {
     const seeded = await seedDatabase(db, {
       subjects: [{ name: 'Biology', topics: [{ name: 'Genetics' }] }],
       sessions: [
-        { startedAtUtc: '2024-05-10T08:00:00Z', durationMin: 45, subjectIndex: 0, topicIndex: 0 },
+        {
+          startedAtUtc: '2024-05-10T08:00:00Z',
+          durationMin: 45,
+          subjectIndex: 0,
+          topicIndex: 0,
+        },
       ],
     });
     await db.close();
@@ -195,10 +223,7 @@ describe('legacy layout upgrade to schema version 1', () => {
           .modify((session: Record<string, unknown>) => {
             if (!session.tz) session.tz = 'UTC';
             if (!session.dayLocal) {
-              session.dayLocal = localDayOf(
-                session.startedAtUtc as string,
-                'UTC',
-              );
+              session.dayLocal = localDayOf(session.startedAtUtc as string, 'UTC');
             }
             if (!session.topicId) session.topicId = null;
             if (!session.subjectNameSnapshot) session.subjectNameSnapshot = null;
@@ -246,9 +271,7 @@ describe('legacy layout upgrade to schema version 1', () => {
       subjectId: fresh.id,
       source: 'manual',
     });
-    const added = await (
-      upgraded as unknown as StudyQuestDatabase
-    ).sessions.toArray();
+    const added = await (upgraded as unknown as StudyQuestDatabase).sessions.toArray();
     expect(added).toHaveLength(2);
     await upgraded.delete();
   });
@@ -257,7 +280,15 @@ describe('legacy layout upgrade to schema version 1', () => {
 describe('production schema constant', () => {
   it('declares exactly the seven stores from design §3.1', () => {
     expect(Object.keys(SCHEMA_V1).sort()).toEqual(
-      ['exams', 'preferences', 'sessions', 'subjects', 'syncQueue', 'timerState', 'topics'].sort(),
+      [
+        'exams',
+        'preferences',
+        'sessions',
+        'subjects',
+        'syncQueue',
+        'timerState',
+        'topics',
+      ].sort(),
     );
   });
 });

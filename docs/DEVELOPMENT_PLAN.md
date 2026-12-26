@@ -1,14 +1,16 @@
-# Development Plan — StudyQuest
+# Development Plan
 
-Phased implementation, local study experience first, cloud features later.
+All eight phases are built. Results are in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
-- **Phase 1** — Project foundation: monorepo scaffold, Next.js + Tailwind setup, shared package, test tooling, Cloudflare hosting-route verification.
-- **Phase 2** — Local database: Dexie initialization, schema v1, repositories, migration tests.
-- **Phase 3** — Core study features: calculation modules, focus timer, session/subject/topic/exam UI, dashboard.
-- **Phase 4** — Gamification and analytics: qualifying days, XP, streaks, sync summaries, charts, CSV export.
-- **Phase 5** — Backend and authentication: Hono middleware stack, D1 migrations, auth, profiles.
-- **Phase 6** — Groups and leaderboards: friends, groups, join codes, leaderboards, summary sync.
-- **Phase 7** — PWA and interface completion: responsive layout, themes, service worker, offline support.
-- **Phase 8** — Verification and deployment preparation: full test gate, security/privacy review, a11y, deployment docs.
+| Phase | Content                                                                   |
+| ----- | ------------------------------------------------------------------------- |
+| 1     | Monorepo, Next.js and Tailwind, shared package, test tools                |
+| 2     | Local database: schema, repositories, migration tests                     |
+| 3     | Calculations, focus timer, sessions, subjects, topics, exams, dashboard   |
+| 4     | Qualifying days, XP, streaks, analytics, CSV export                       |
+| 5     | API foundation, D1 schema, accounts                                       |
+| 6     | Friends, groups, leaderboards, sync of daily totals                       |
+| 7     | Responsive layout, themes, settings, service worker, offline use          |
+| 8     | Verification, security and accessibility review, deployment documentation |
 
-The authoritative task list lives in the spec (`tasks.md`); this document tracks the plan at a high level. Each task is complete only when its stated verification criteria actually pass.
+Open: a run in CI (8.2), a manual screen-reader pass (8.5), and creating the Cloudflare resources and deploying (8.8 and 8.9), which need the owner's account and approval.

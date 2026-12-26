@@ -1,110 +1,98 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDb } from '@/lib/db/db';
+import { userMessage } from '@/lib/db/errors';
 import {
   addSession,
-  findConflicts,
-  listSubjects,
   removeSession,
   sessionsByRange,
   updateSession,
-} from '@/lib/db';
-import type {
-  SessionInput,
-  SessionPatch,
-  SessionQuery,
-  StudySession,
-  Subject,
-} from '@/lib/db';
+  type SessionInput,
+  type SessionPatch,
+  type SessionQuery,
+} from '@/lib/db/sessions';
+import type { StudySession } from '@/lib/db/schema';
+import { watchTimerState } from '@/lib/db/timerState';
 
 export interface UseSessionsState {
+  /** Sessions matching the query, most recent first. */
   sessions: StudySession[];
-  subjects: Subject[];
+  /** True until the first load finishes; later reloads keep the list visible. */
   loading: boolean;
   error: string | null;
-  add: (input: SessionInput) => Promise<StudySession>;
-  update: (id: string, patch: SessionPatch) => Promise<StudySession>;
+  add: (input: SessionInput) => Promise<void>;
+  update: (id: string, patch: SessionPatch) => Promise<void>;
   remove: (id: string) => Promise<void>;
   reload: () => Promise<void>;
 }
 
-/**
- * Hook that loads sessions from Dexie, exposes CRUD operations and
- * re-fetches after each mutation. Subjects list is loaded for the
- * dropdown and subject-name display.
- */
+/** Loads the sessions matching `query` and re-reads them after every change. */
 export function useSessions(query: SessionQuery = {}): UseSessionsState {
+  const { fromDay, toDay, subjectId } = query;
   const [sessions, setSessions] = useState<StudySession[]>([]);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const latestLoad = useRef(0);
 
   const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    const load = ++latestLoad.current;
     try {
-      const db = getDb();
-      const [sess, subs] = await Promise.all([
-        sessionsByRange(db, query),
-        listSubjects(db),
-      ]);
-      // Most-recent first
-      const sorted = [...sess].sort(
-        (a, b) =>
-          new Date(b.startedAtUtc).getTime() - new Date(a.startedAtUtc).getTime(),
-      );
-      setSessions(sorted);
-      setSubjects(subs);
+      const found = await sessionsByRange(getDb(), { fromDay, toDay, subjectId });
+      // A slower, older query must not overwrite the current filter's result.
+      if (load !== latestLoad.current) return;
+      setSessions(found.reverse());
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load sessions.');
-    } finally {
-      setLoading(false);
+      if (load !== latestLoad.current) return;
+      setError(userMessage(err, 'Your sessions could not be loaded.'));
     }
-  }, [query.fromDay, query.toDay, query.subjectId]);
+    setLoading(false);
+  }, [fromDay, toDay, subjectId]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
+  // A timer can finish, here or in another tab, while this list is open.
+  useEffect(() => {
+    let savedId: string | null = null;
+    return watchTimerState(
+      getDb(),
+      (run) => {
+        const nextId = run?.completedSessionId ?? null;
+        if (nextId !== null && nextId !== savedId) void reload();
+        savedId = nextId;
+      },
+      () => {
+        // The list's own load reports storage problems.
+      },
+    );
+  }, [reload]);
+
   const add = useCallback(
-    async (input: SessionInput): Promise<StudySession> => {
-      const db = getDb();
-      const session = await addSession(db, input);
+    async (input: SessionInput) => {
+      await addSession(getDb(), input);
       await reload();
-      return session;
     },
     [reload],
   );
 
   const update = useCallback(
-    async (id: string, patch: SessionPatch): Promise<StudySession> => {
-      const db = getDb();
-      const session = await updateSession(db, id, patch);
+    async (id: string, patch: SessionPatch) => {
+      await updateSession(getDb(), id, patch);
       await reload();
-      return session;
     },
     [reload],
   );
 
   const remove = useCallback(
-    async (id: string): Promise<void> => {
-      const db = getDb();
-      await removeSession(db, id);
+    async (id: string) => {
+      await removeSession(getDb(), id);
       await reload();
     },
     [reload],
   );
 
-  return { sessions, subjects, loading, error, add, update, remove, reload };
-}
-
-/** Standalone helper: check conflicts without going through the hook. */
-export async function checkConflicts(
-  startedAtUtc: string,
-  durationMin: number,
-  excludeId?: string,
-) {
-  const db = getDb();
-  return findConflicts(db, startedAtUtc, durationMin, excludeId);
+  return { sessions, loading, error, add, update, remove, reload };
 }

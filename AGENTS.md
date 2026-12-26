@@ -2,7 +2,7 @@
 
 ## Rules
 
-1. Follow the steering documents in `.kiro/steering/` (product, tech, structure) and the spec in `.kiro/specs/studyquest-app/`.
+1. Follow the steering documents in `.kiro/steering/` (product, tech, structure) and the spec in `.kiro/specs/studyquest-app/`. Where they disagree with `docs/`, `docs/` is right: hosting and password handling changed after the spec was written.
 2. **Privacy boundary is absolute:** study sessions, subjects, topics, notes, checkpoints, exams, preferences and detailed analytics never leave IndexedDB. D1 holds only the approved shared tables. Never create a cloud table or upload path for private records.
 3. Strict TypeScript, no `any` in committed code.
 4. Parameterized SQL only for D1; Zod validation on every API request; never trust client-submitted XP or streaks.

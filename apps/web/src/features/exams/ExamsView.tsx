@@ -1,40 +1,23 @@
 'use client';
 
-/**
- * ExamsView — full exams page UI (Requirements 6.1–6.6).
- *
- * Composes useExams, ExamForm and ExamList:
- *  - Shows an "Add exam" button to open the create form.
- *  - Clicking edit on a row opens the form pre-filled.
- *  - Deletes go through ExamList's ConfirmDialog.
- *
- * Also loads subjects from IndexedDB so ExamForm can offer a dropdown.
- */
-
 import { AlertCircle, Loader2, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { getDb } from '@/lib/db/db';
-import { listSubjects } from '@/lib/db/subjects';
-import type { Exam, Subject } from '@/lib/db/schema';
-import type { ExamInput, ExamPatch } from '@/lib/db/exams';
-import { ExamForm } from './ExamForm';
+import { useState } from 'react';
+import { Notice } from '@/components/ui/Notice';
+import { buttonClass } from '@/components/ui/buttonStyles';
+import type { Exam } from '@/lib/db/schema';
+import { ExamForm, type ExamFormData } from './ExamForm';
 import { ExamList } from './ExamList';
 import { useExams } from './hooks/useExams';
 
+/** Exams page: add/edit form above the upcoming and past lists. */
 export function ExamsView() {
-  const { upcoming, past, loading, error, add, update, remove, reload } = useExams();
+  const exams = useExams();
+  const { loading, error, reload } = exams;
 
-  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingExam, setEditingExam] = useState<Exam | undefined>(undefined);
 
-  // Load subjects for the dropdown in ExamForm.
-  useEffect(() => {
-    const db = getDb();
-    listSubjects(db)
-      .then(setSubjects)
-      .catch(() => setSubjects([]));
-  }, []);
+  const [notice, setNotice] = useState<string | null>(null);
 
   function openAddForm() {
     setEditingExam(undefined);
@@ -51,31 +34,30 @@ export function ExamsView() {
     setEditingExam(undefined);
   }
 
-  async function handleSubmit(data: ExamInput | ExamPatch) {
-    if (editingExam) {
-      await update(editingExam.id, data as ExamPatch);
-    } else {
-      await add(data as ExamInput);
-    }
+  async function handleSubmit(data: ExamFormData) {
+    setNotice(null);
+    if (editingExam) await exams.update(editingExam.id, data);
+    else await exams.add(data);
     closeForm();
-    await reload();
+    setNotice(`${editingExam ? 'Saved' : 'Added'} exam "${data.title.trim()}".`);
   }
 
-  async function handleDelete(id: string) {
-    await remove(id);
-    await reload();
+  async function handleDelete(exam: Exam) {
+    setNotice(null);
+    await exams.remove(exam.id);
+    setNotice(`Deleted exam "${exam.title}".`);
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8 space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">Exams</h1>
         <button
           type="button"
+          id="add-exam"
           onClick={openAddForm}
-          className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary transition-opacity"
-          aria-label="Add exam"
+          className={buttonClass('primary')}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Add exam
@@ -85,12 +67,17 @@ export function ExamsView() {
       {/* Add / Edit form */}
       {showForm && (
         <ExamForm
+          key={editingExam?.id ?? 'new'}
           exam={editingExam}
-          subjects={subjects}
+          subjects={exams.subjects}
           onSubmit={handleSubmit}
           onCancel={closeForm}
         />
       )}
+
+      <div className="break-words">
+        <Notice message={notice} />
+      </div>
 
       {/* Loading state */}
       {loading && (
@@ -102,13 +89,16 @@ export function ExamsView() {
 
       {/* Error state */}
       {!loading && error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-danger bg-danger-surface p-4 text-sm text-danger"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           {error}
           <button
             type="button"
             onClick={() => void reload()}
-            className="ml-auto text-xs underline"
+            className="ml-auto rounded text-xs underline focus:outline-none focus:ring-2 focus:ring-danger"
           >
             Retry
           </button>
@@ -118,8 +108,10 @@ export function ExamsView() {
       {/* Exam list */}
       {!loading && !error && (
         <ExamList
-          upcoming={upcoming}
-          past={past}
+          today={exams.today}
+          subjects={exams.subjects}
+          upcoming={exams.upcoming}
+          past={exams.past}
           onEdit={openEditForm}
           onDelete={handleDelete}
         />

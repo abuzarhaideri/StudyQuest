@@ -50,11 +50,7 @@ export function CheckpointToggles({
   onToggle,
 }: CheckpointTogglesProps) {
   return (
-    <div
-      className="flex flex-wrap gap-2"
-      role="group"
-      aria-label="Topic checkpoints"
-    >
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Topic checkpoints">
       {CHECKPOINT_ORDER.map((key) => {
         const checked = checkpoints[key];
         return (
@@ -72,12 +68,7 @@ export function CheckpointToggles({
                 : 'border-border text-muted-foreground hover:border-primary/50 hover:text-foreground',
             ].join(' ')}
           >
-            {checked && (
-              <Check
-                className="mr-1 inline h-3 w-3"
-                aria-hidden="true"
-              />
-            )}
+            {checked && <Check className="mr-1 inline h-3 w-3" aria-hidden="true" />}
             {CHECKPOINT_LABELS[key]}
           </button>
         );

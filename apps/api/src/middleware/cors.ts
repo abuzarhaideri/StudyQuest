@@ -1,67 +1,46 @@
-/**
- * CORS middleware (design §Security Design, tech steering §4).
- *
- * Reads the ALLOWED_ORIGINS env variable (comma-separated list of origins).
- * Rejects requests from origins not in the allowlist with 403.
- * Sets Access-Control-Allow-Origin to the matched origin exactly — never `*`.
- * Handles OPTIONS preflight requests with the full set of CORS headers.
- *
- * Requirements: 13.6, tech §4 (explicit CORS configuration, no wildcard).
- */
-import type { Context, MiddlewareHandler, Next } from 'hono';
-import type { Env } from '../types/env.ts';
+import type { MiddlewareHandler } from 'hono';
+import type { AppEnv } from '../types/env.ts';
+import { ApiError } from '../utils/errors.ts';
 
-/** Parse the ALLOWED_ORIGINS env variable into a Set for O(1) lookup. */
-function getAllowedOrigins(env: Env): Set<string> {
-  const raw = env.ALLOWED_ORIGINS ?? '';
-  return new Set(
-    raw
-      .split(',')
-      .map((o) => o.trim())
-      .filter(Boolean),
-  );
+function isAllowedOrigin(origin: string, allowlist: string | undefined): boolean {
+  return (allowlist ?? '').split(',').some((entry) => entry.trim() === origin);
 }
 
-export const corsMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
-  c: Context<{ Bindings: Env }>,
-  next: Next,
-) => {
+/**
+ * Accepts the API's own origin, which serves the web app, and an exact allowlist. This is
+ * also the Origin half of the CSRF defence: a request carrying any other Origin is refused
+ * before it reaches a route.
+ * Requests without an Origin are not cross-site browser writes and pass through.
+ */
+export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
   const origin = c.req.header('Origin');
-  const allowedOrigins = getAllowedOrigins(c.env);
-
-  // If there's no Origin header the request is same-origin or non-browser;
-  // let it through without CORS headers.
-  if (!origin) {
-    return next();
+  if (origin === undefined) {
+    await next();
+    c.res.headers.append('Vary', 'Origin');
+    return;
+  }
+  const isOwn = origin === new URL(c.req.url).origin;
+  if (!isOwn && (origin === '' || !isAllowedOrigin(origin, c.env.ALLOWED_ORIGINS))) {
+    throw new ApiError('FORBIDDEN', { message: 'Origin not allowed.' });
   }
 
-  if (!allowedOrigins.has(origin)) {
-    return c.json(
-      { ok: false, code: 'FORBIDDEN', message: 'Origin not allowed' },
-      403,
-    );
-  }
-
-  // OPTIONS preflight — respond immediately without hitting the route handler.
   if (c.req.method === 'OPTIONS') {
-    return new Response(null, {
+    c.res = new Response(null, {
       status: 204,
       headers: {
-        'Access-Control-Allow-Origin': origin,
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers':
-          'Content-Type, X-CSRF-Token, Authorization',
-        'Access-Control-Allow-Credentials': 'true',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE',
+        'Access-Control-Allow-Headers': 'Content-Type, X-CSRF-Token',
         'Access-Control-Max-Age': '86400',
-        Vary: 'Origin',
       },
     });
+  } else {
+    // Errors thrown further in are already turned into c.res here, so they get
+    // the headers too and the browser lets the page read the error body.
+    await next();
   }
 
-  await next();
-
-  // Attach CORS headers to actual responses.
   c.res.headers.set('Access-Control-Allow-Origin', origin);
   c.res.headers.set('Access-Control-Allow-Credentials', 'true');
-  c.res.headers.set('Vary', 'Origin');
+  c.res.headers.set('Access-Control-Expose-Headers', 'Retry-After');
+  c.res.headers.append('Vary', 'Origin');
 };

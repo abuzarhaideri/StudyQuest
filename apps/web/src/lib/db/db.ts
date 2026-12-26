@@ -19,6 +19,7 @@ import {
   type TimerState,
   type Topic,
 } from './schema';
+import type { TimerRun } from './timerState';
 
 export class StudyQuestDatabase extends Dexie {
   subjects!: Table<Subject, string>;
@@ -26,14 +27,12 @@ export class StudyQuestDatabase extends Dexie {
   sessions!: Table<StudySession, string>;
   exams!: Table<Exam, string>;
   preferences!: Table<Preferences, string>;
-  timerState!: Table<TimerState, string>;
+  timerState!: Table<TimerRun, string>;
   syncQueue!: Table<SyncQueueRecord, string>;
 
-  constructor(
-    name: string = DB_NAME,
-    options?: DexieOptions,
-  ) {
-    super(name, options);
+  constructor(name: string = DB_NAME, options?: DexieOptions) {
+    // Without Dexie's query cache a repeated query always reads what is really stored.
+    super(name, { cache: 'disabled', ...options });
 
     this.version(1).stores(SCHEMA_V1);
   }
@@ -44,9 +43,7 @@ export class StudyQuestDatabase extends Dexie {
  * Returns the open instance; rejects on IndexedDB failure (15.5) —
  * errors are never swallowed.
  */
-export async function openDatabase(
-  db: StudyQuestDatabase,
-): Promise<StudyQuestDatabase> {
+export async function openDatabase(db: StudyQuestDatabase): Promise<StudyQuestDatabase> {
   await db.open();
   return db;
 }

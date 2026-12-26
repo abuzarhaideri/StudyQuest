@@ -2,6 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
+    "allowImportingTsExtensions": true,
     "lib": ["ES2022", "DOM"],
     "paths": {
       "@studyquest/shared": ["./packages/shared/src/index.ts"]

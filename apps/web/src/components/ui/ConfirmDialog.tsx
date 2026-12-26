@@ -1,25 +1,30 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Loader2, X } from 'lucide-react';
+import { buttonClass } from './buttonStyles';
+import { Modal } from './Modal';
 
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
-  message: string;
+  message: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  onConfirm: () => void;
+  /** While a returned promise is pending the dialog is busy and cannot be closed. */
+  onConfirm: () => void | Promise<void>;
   onCancel: () => void;
+  /** Styles the action as destructive and puts initial focus on Cancel. */
   dangerous?: boolean;
+  /** Busy state controlled by the caller, in addition to the promise. */
+  busy?: boolean;
 }
 
-/**
- * Reusable modal confirmation dialog.
- * Keyboard-navigable: Escape closes, focus trapped inside.
- */
-export function ConfirmDialog({
-  open,
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  return props.open ? <OpenConfirmDialog {...props} /> : null;
+}
+
+function OpenConfirmDialog({
   title,
   message,
   confirmLabel = 'Confirm',
@@ -27,97 +32,84 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   dangerous = false,
+  busy: busyProp = false,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const [pending, setPending] = useState(false);
+  const mounted = useRef(true);
+  const busy = pending || busyProp;
 
-  // Focus confirm button when dialog opens
   useEffect(() => {
-    if (open) {
-      confirmBtnRef.current?.focus();
-    }
-  }, [open]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onCancel();
-      }
+  async function confirm() {
+    if (busy) return;
+    setPending(true);
+    try {
+      await onConfirm();
+    } finally {
+      if (mounted.current) setPending(false);
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onCancel]);
-
-  if (!open) return null;
+  }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-      aria-describedby="confirm-dialog-message"
-      className="fixed inset-0 z-50 flex items-center justify-center"
+    <Modal
+      labelledBy={`${id}-title`}
+      describedBy={`${id}-message`}
+      onClose={onCancel}
+      busy={busy}
+      initialFocusRef={dangerous ? cancelRef : confirmRef}
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl"
     >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/50"
-        onClick={onCancel}
-        aria-hidden="true"
-      />
-
-      {/* Panel */}
-      <div
-        ref={dialogRef}
-        className="relative z-10 w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-xl"
-      >
+      <div className="p-6">
         <div className="flex items-start justify-between gap-3">
-          <h2
-            id="confirm-dialog-title"
-            className="text-base font-semibold text-card-foreground"
-          >
+          <h2 id={`${id}-title`} className="min-w-0 break-words text-base font-semibold">
             {title}
           </h2>
           <button
             type="button"
             onClick={onCancel}
+            disabled={busy}
             aria-label="Close dialog"
-            className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+            className="-mr-2 -mt-2 shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <p
-          id="confirm-dialog-message"
-          className="mt-2 text-sm text-muted-foreground"
-        >
+        <div id={`${id}-message`} className="mt-2 text-sm text-muted-foreground">
           {message}
-        </p>
+        </div>
 
-        <div className="mt-5 flex justify-end gap-3">
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button
+            ref={cancelRef}
             type="button"
             onClick={onCancel}
-            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+            disabled={busy}
+            className={buttonClass('secondary')}
           >
             {cancelLabel}
           </button>
+          {/* aria-disabled, not disabled: a disabled button would drop focus. */}
           <button
-            ref={confirmBtnRef}
+            ref={confirmRef}
             type="button"
-            onClick={onConfirm}
-            className={
-              dangerous
-                ? 'rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors'
-                : 'rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary transition-colors'
-            }
+            onClick={() => void confirm()}
+            aria-disabled={busy || undefined}
+            className={`${buttonClass(dangerous ? 'danger' : 'primary')} aria-disabled:cursor-wait aria-disabled:opacity-60`}
           >
+            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {confirmLabel}
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

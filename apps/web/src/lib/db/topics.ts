@@ -6,8 +6,13 @@
  * snapshot and null references (4.9), transactionally.
  */
 
+import {
+  computeCheckpointRatios,
+  type CheckpointRatios,
+} from '../calculations/subjectProgress';
 import type { StudyQuestDatabase } from './db';
 import { DuplicateNameError, RepositoryError } from './errors';
+import { sameName } from './subjects';
 import {
   CHECKPOINT_KEYS,
   EMPTY_CHECKPOINTS,
@@ -39,16 +44,14 @@ export async function addTopic(
   return db.transaction('rw', db.topics, db.subjects, async () => {
     const subject = await db.subjects.get(input.subjectId);
     if (!subject) {
-      throw new RepositoryError(
-        `Subject ${input.subjectId} does not exist.`,
-        'NOT_FOUND',
-      );
+      throw new RepositoryError('This subject no longer exists.', 'NOT_FOUND');
     }
-    const dup = await db.topics
-      .where('[subjectId+name]')
-      .equals([input.subjectId, name])
+    const duplicate = await db.topics
+      .where('subjectId')
+      .equals(input.subjectId)
+      .filter((t) => sameName(t.name, name))
       .first();
-    if (dup) throw new DuplicateNameError('topic', name, subject.name);
+    if (duplicate) throw new DuplicateNameError('topic', duplicate.name, subject.name);
 
     const topic: Topic = {
       id: crypto.randomUUID(),
@@ -63,17 +66,20 @@ export async function addTopic(
   });
 }
 
+/** Topics of one subject, oldest first. */
 export function listTopicsBySubject(
   db: StudyQuestDatabase,
   subjectId: string,
 ): Promise<Topic[]> {
-  return db.topics.where('subjectId').equals(subjectId).toArray();
+  return db.topics.where('subjectId').equals(subjectId).sortBy('createdAt');
 }
 
-export function getTopic(
-  db: StudyQuestDatabase,
-  id: string,
-): Promise<Topic | undefined> {
+/** Every topic, oldest first. */
+export function listTopics(db: StudyQuestDatabase): Promise<Topic[]> {
+  return db.topics.toCollection().sortBy('createdAt');
+}
+
+export function getTopic(db: StudyQuestDatabase, id: string): Promise<Topic | undefined> {
   return db.topics.get(id);
 }
 
@@ -85,7 +91,7 @@ export async function updateTopic(
   return db.transaction('rw', db.topics, db.subjects, async () => {
     const existing = await db.topics.get(id);
     if (!existing) {
-      throw new RepositoryError(`Topic ${id} does not exist.`, 'NOT_FOUND');
+      throw new RepositoryError('This topic no longer exists.', 'NOT_FOUND');
     }
     let name = existing.name;
     if (patch.name !== undefined) {
@@ -94,13 +100,14 @@ export async function updateTopic(
         throw new RepositoryError('Topic name must not be empty.', 'VALIDATION');
       }
       if (trimmed !== existing.name) {
-        const dup = await db.topics
-          .where('[subjectId+name]')
-          .equals([existing.subjectId, trimmed])
+        const duplicate = await db.topics
+          .where('subjectId')
+          .equals(existing.subjectId)
+          .filter((t) => t.id !== id && sameName(t.name, trimmed))
           .first();
-        if (dup && dup.id !== id) {
+        if (duplicate) {
           const subject = await db.subjects.get(existing.subjectId);
-          throw new DuplicateNameError('topic', trimmed, subject?.name);
+          throw new DuplicateNameError('topic', duplicate.name, subject?.name);
         }
       }
       name = trimmed;
@@ -136,7 +143,7 @@ export async function toggleCheckpoint(
   return db.transaction('rw', db.topics, async () => {
     const existing = await db.topics.get(topicId);
     if (!existing) {
-      throw new RepositoryError(`Topic ${topicId} does not exist.`, 'NOT_FOUND');
+      throw new RepositoryError('This topic no longer exists.', 'NOT_FOUND');
     }
     const updated: Topic = {
       ...existing,
@@ -159,60 +166,39 @@ export async function deleteTopicWithSnapshots(
   db: StudyQuestDatabase,
   id: string,
 ): Promise<number> {
-  return db.transaction(
-    'rw',
-    db.topics,
-    db.sessions,
-    db.timerState,
-    async () => {
-      const topic = await db.topics.get(id);
-      if (!topic) {
-        throw new RepositoryError(`Topic ${id} does not exist.`, 'NOT_FOUND');
-      }
+  return db.transaction('rw', db.topics, db.sessions, db.timerState, async () => {
+    const topic = await db.topics.get(id);
+    if (!topic) {
+      throw new RepositoryError('This topic no longer exists.', 'NOT_FOUND');
+    }
 
-      const affected = await db.sessions.where('topicId').equals(id).toArray();
-      for (const session of affected) {
-        await db.sessions.put({
-          ...session,
-          topicId: null,
-          topicNameSnapshot: topic.name,
-        });
-      }
+    const affected = await db.sessions.where('topicId').equals(id).toArray();
+    for (const session of affected) {
+      await db.sessions.put({
+        ...session,
+        topicId: null,
+        topicNameSnapshot: topic.name,
+      });
+    }
 
-      const timer = await db.timerState.get('active');
-      if (timer?.topicId === id) {
-        await db.timerState.put({
-          ...timer,
-          topicId: null,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+    const timer = await db.timerState.get('active');
+    if (timer?.topicId === id) {
+      await db.timerState.put({
+        ...timer,
+        topicId: null,
+        topicNameSnapshot: topic.name,
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
-      await db.topics.delete(id);
-      return affected.length;
-    },
-  );
+    await db.topics.delete(id);
+    return affected.length;
+  });
 }
 
-/** Per-subject checkpoint completion ratios (4.8). */
 export async function checkpointRatios(
   db: StudyQuestDatabase,
   subjectId: string,
-): Promise<{ perCheckpoint: Record<CheckpointKey, number>; overall: number }> {
-  const topics = await listTopicsBySubject(db, subjectId);
-  if (topics.length === 0) {
-    const empty = Object.fromEntries(
-      CHECKPOINT_KEYS.map((k) => [k, 0]),
-    ) as Record<CheckpointKey, number>;
-    return { perCheckpoint: empty, overall: 0 };
-  }
-  let completedFlagCount = 0;
-  const perCheckpoint = {} as Record<CheckpointKey, number>;
-  for (const key of CHECKPOINT_KEYS) {
-    const done = topics.filter((t) => t.checkpoints[key]).length;
-    perCheckpoint[key] = done / topics.length;
-    completedFlagCount += done;
-  }
-  const totalFlags = topics.length * CHECKPOINT_KEYS.length;
-  return { perCheckpoint, overall: completedFlagCount / totalFlags };
+): Promise<CheckpointRatios> {
+  return computeCheckpointRatios(await listTopicsBySubject(db, subjectId));
 }

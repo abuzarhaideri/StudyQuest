@@ -6,6 +6,7 @@
  * Validates: Requirements 3.1, 3.5, 3.8, 4.1, 4.2, 4.3, 4.9, 4.10
  */
 
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StudyQuestDatabase } from '../../apps/web/src/lib/db/db';
 import {
@@ -21,7 +22,11 @@ import {
   updateSubject,
   updateTopic,
 } from '../../apps/web/src/lib/db/index';
-import { DuplicateNameError, RepositoryError, SessionOverlapError } from '../../apps/web/src/lib/db/errors';
+import {
+  DuplicateNameError,
+  RepositoryError,
+  SessionOverlapError,
+} from '../../apps/web/src/lib/db/errors';
 import { createTestDb } from './helpers/testDb';
 
 let db: StudyQuestDatabase;
@@ -48,18 +53,29 @@ describe('Session CRUD', () => {
     expect(session.durationMin).toBe(60);
     expect(session.source).toBe('manual');
 
-    const range = await sessionsByRange(db, { fromDay: '2024-06-01', toDay: '2024-06-01' });
+    const range = await sessionsByRange(db, {
+      fromDay: '2024-06-01',
+      toDay: '2024-06-01',
+    });
     expect(range.length).toBe(1);
     expect(range[0]!.id).toBe(session.id);
   });
 
   it('rejects sessions with non-positive duration (3.2)', async () => {
     await expect(
-      addSession(db, { startedAtUtc: '2024-06-01T08:00:00Z', durationMin: 0, source: 'manual' }),
+      addSession(db, {
+        startedAtUtc: '2024-06-01T08:00:00Z',
+        durationMin: 0,
+        source: 'manual',
+      }),
     ).rejects.toBeInstanceOf(RepositoryError);
 
     await expect(
-      addSession(db, { startedAtUtc: '2024-06-01T08:00:00Z', durationMin: -10, source: 'manual' }),
+      addSession(db, {
+        startedAtUtc: '2024-06-01T08:00:00Z',
+        durationMin: -10,
+        source: 'manual',
+      }),
     ).rejects.toBeInstanceOf(RepositoryError);
 
     expect(await db.sessions.count()).toBe(0);
@@ -89,6 +105,141 @@ describe('Session CRUD', () => {
   });
 });
 
+describe('Session validation, notes and links', () => {
+  it('rejects a session ending in the future, on create and on edit (3.2)', async () => {
+    const inFuture = new Date(Date.now() - 10 * 60_000).toISOString();
+    await expect(
+      addSession(db, { startedAtUtc: inFuture, durationMin: 30, source: 'manual' }),
+    ).rejects.toThrow(/future/);
+    const past = await addSession(db, {
+      startedAtUtc: '2024-06-01T08:00:00Z',
+      durationMin: 60,
+      source: 'manual',
+    });
+    await expect(updateSession(db, past.id, { startedAtUtc: inFuture })).rejects.toThrow(
+      /future/,
+    );
+    expect((await db.sessions.toArray()).map((s) => s.startedAtUtc)).toEqual([
+      past.startedAtUtc,
+    ]);
+  });
+
+  it('rejects days before 2000, on create and on edit', async () => {
+    const input = { durationMin: 30, source: 'manual' as const, tz: 'UTC' };
+    const early = '1999-12-31T10:00:00.000Z';
+    await expect(addSession(db, { ...input, startedAtUtc: early })).rejects.toMatchObject(
+      {
+        code: 'VALIDATION',
+      },
+    );
+    const saved = await addSession(db, {
+      ...input,
+      startedAtUtc: '2000-01-01T10:00:00.000Z',
+    });
+    await expect(
+      updateSession(db, saved.id, { startedAtUtc: early }),
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
+  it('Property 9: accepts exactly the sessions that last and have ended (3.2)', async () => {
+    const minutesAgo = fc.integer({ min: -3000, max: 3000 });
+    const duration = fc.oneof(
+      fc.integer({ min: -600, max: 3000 }),
+      fc.constantFrom(0, Number.NaN, Number.POSITIVE_INFINITY),
+    );
+    await fc.assert(
+      fc.asyncProperty(minutesAgo, duration, async (ago, durationMin) => {
+        await db.sessions.clear();
+        const input = {
+          startedAtUtc: new Date(Date.now() - ago * 60_000).toISOString(),
+          durationMin,
+          source: 'manual' as const,
+        };
+        if (durationMin > 0 && durationMin <= ago) {
+          const saved = await addSession(db, input);
+          expect(await db.sessions.toArray()).toEqual([saved]);
+          expect(saved).toMatchObject(input);
+        } else {
+          const rejected = await addSession(db, input).catch((error: unknown) => error);
+          expect(rejected).toBeInstanceOf(RepositoryError);
+          expect(rejected).toMatchObject({ code: 'VALIDATION' });
+          expect((rejected as RepositoryError).message).toMatch(
+            durationMin > 0 && Number.isFinite(durationMin)
+              ? /cannot end in the future/
+              : /longer than zero minutes/,
+          );
+          expect(await db.sessions.count()).toBe(0);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('stores, edits and clears the note', async () => {
+    const session = await addSession(db, {
+      startedAtUtc: '2024-06-01T08:00:00Z',
+      durationMin: 60,
+      note: '  chapter 3  ',
+      source: 'manual',
+    });
+    expect((await db.sessions.get(session.id))?.note).toBe('chapter 3');
+    await updateSession(db, session.id, { durationMin: 30 });
+    expect((await db.sessions.get(session.id))?.note).toBe('chapter 3');
+    await updateSession(db, session.id, { note: 'chapter 4' });
+    expect((await db.sessions.get(session.id))?.note).toBe('chapter 4');
+    await updateSession(db, session.id, { note: ' ' });
+    expect((await db.sessions.get(session.id))?.note).toBeNull();
+  });
+
+  it('rejects a topic of another subject or without its subject (3.1)', async () => {
+    const maths = await addSubject(db, { name: 'Maths' });
+    const physics = await addSubject(db, { name: 'Physics' });
+    const algebra = await addTopic(db, { subjectId: maths.id, name: 'Algebra' });
+    for (const subjectId of [physics.id, null]) {
+      await expect(
+        addSession(db, {
+          startedAtUtc: '2024-06-01T08:00:00Z',
+          durationMin: 60,
+          subjectId,
+          topicId: algebra.id,
+          source: 'manual',
+        }),
+      ).rejects.toThrow(/does not belong/);
+    }
+  });
+
+  it('keeps the detached snapshot on unrelated edits, drops it for a new subject (4.10)', async () => {
+    const maths = await addSubject(db, { name: 'Maths' });
+    const algebra = await addTopic(db, { subjectId: maths.id, name: 'Algebra' });
+    const physics = await addSubject(db, { name: 'Physics' });
+    const session = await addSession(db, {
+      startedAtUtc: '2024-06-01T08:00:00Z',
+      durationMin: 60,
+      subjectId: maths.id,
+      topicId: algebra.id,
+      source: 'manual',
+    });
+    await deleteSubjectWithSnapshots(db, maths.id);
+
+    const edited = await updateSession(db, session.id, { note: 'x', subjectId: null });
+    expect(edited).toMatchObject({
+      subjectNameSnapshot: 'Maths',
+      topicNameSnapshot: 'Algebra',
+    });
+
+    const relinked = await updateSession(db, session.id, { subjectId: physics.id });
+    expect(relinked).toMatchObject({
+      subjectId: physics.id,
+      subjectNameSnapshot: null,
+      topicNameSnapshot: null,
+    });
+
+    // Unlinking a subject that still exists is not a deletion: no snapshot.
+    const unlinked = await updateSession(db, session.id, { subjectId: null });
+    expect(unlinked).toMatchObject({ subjectId: null, subjectNameSnapshot: null });
+  });
+});
+
 // ─── Overlap detection ───────────────────────────────────────────────────────
 
 describe('Session overlap detection (3.8)', () => {
@@ -108,6 +259,35 @@ describe('Session overlap detection (3.8)', () => {
     const err = await attempt.catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SessionOverlapError);
     expect((err as SessionOverlapError).conflictingSessionId).toBe(first.id);
+  });
+
+  it('names the conflicting session by date, time and subject, not by id', async () => {
+    const biology = await addSubject(db, { name: 'Biology' });
+    const first = await addSession(db, {
+      startedAtUtc: '2024-06-01T10:00:20Z', // seconds, as a timer session has
+      durationMin: 30,
+      subjectId: biology.id,
+      tz: 'UTC',
+      source: 'timer',
+    });
+    const error = (await addSession(db, {
+      startedAtUtc: '2024-06-01T10:15:00Z',
+      durationMin: 60,
+      source: 'manual',
+    }).catch((e: unknown) => e)) as SessionOverlapError;
+    expect(error.message).toMatch(/2024/);
+    expect(error.message).toMatch(/10:00/);
+    // Rounded up, so a session starting at the printed end time is accepted.
+    expect(error.message).toMatch(/10:31/);
+    expect(error.message).toContain('Biology');
+    expect(error.message).not.toContain(first.id);
+    await expect(
+      addSession(db, {
+        startedAtUtc: '2024-06-01T10:31:00Z',
+        durationMin: 10,
+        source: 'manual',
+      }),
+    ).resolves.toBeTruthy();
   });
 
   it('allows adjacent (non-overlapping) sessions', async () => {
@@ -136,12 +316,7 @@ describe('Session overlap detection (3.8)', () => {
     });
 
     // Should have zero conflicts when excluding itself
-    const conflicts = await findConflicts(
-      db,
-      '2024-06-01T10:00:00Z',
-      60,
-      session.id,
-    );
+    const conflicts = await findConflicts(db, '2024-06-01T10:00:00Z', 60, session.id);
     expect(conflicts).toHaveLength(0);
   });
 
@@ -170,6 +345,18 @@ describe('Subject CRUD (4.1, 4.2)', () => {
     );
   });
 
+  it('treats names differing only in case as duplicates, but allows recasing (4.2)', async () => {
+    const maths = await addSubject(db, { name: 'maths' });
+    await expect(addSubject(db, { name: 'MATHS' })).rejects.toBeInstanceOf(
+      DuplicateNameError,
+    );
+    expect((await updateSubject(db, maths.id, { name: 'Maths' })).name).toBe('Maths');
+    await addTopic(db, { subjectId: maths.id, name: 'Algebra' });
+    await expect(
+      addTopic(db, { subjectId: maths.id, name: 'algebra' }),
+    ).rejects.toBeInstanceOf(DuplicateNameError);
+  });
+
   it('rejects empty subject names', async () => {
     await expect(addSubject(db, { name: '' })).rejects.toBeInstanceOf(RepositoryError);
     await expect(addSubject(db, { name: '   ' })).rejects.toBeInstanceOf(RepositoryError);
@@ -182,9 +369,9 @@ describe('Subject CRUD (4.1, 4.2)', () => {
     const updated = await updateSubject(db, s1.id, { name: 'Physics II' });
     expect(updated.name).toBe('Physics II');
 
-    await expect(
-      updateSubject(db, s1.id, { name: 'Chemistry' }),
-    ).rejects.toBeInstanceOf(DuplicateNameError);
+    await expect(updateSubject(db, s1.id, { name: 'Chemistry' })).rejects.toBeInstanceOf(
+      DuplicateNameError,
+    );
   });
 });
 

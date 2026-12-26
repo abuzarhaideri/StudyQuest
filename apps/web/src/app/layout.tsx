@@ -1,29 +1,46 @@
 import type { Metadata, Viewport } from 'next';
 import '@/styles/globals.css';
-import { AppNav } from '@/components/layout/AppNav';
+import { AppShell } from '@/components/layout/AppShell';
+import { THEME_SCRIPT } from '@/features/settings/theme/themeScript';
+import { Providers } from './providers';
 
 export const metadata: Metadata = {
   title: 'StudyQuest',
   description: 'Local-first study tracking and productivity app.',
+  applicationName: 'StudyQuest',
+  manifest: '/manifest.json',
+  icons: {
+    icon: [
+      { url: '/icons/icon.svg', type: 'image/svg+xml' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    apple: { url: '/icons/apple-touch-icon.png', sizes: '180x180' },
+  },
+  appleWebApp: { capable: true, title: 'StudyQuest', statusBarStyle: 'default' },
+  formatDetection: { telephone: false, date: false },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f8fafc' },
-    { media: '(prefers-color-scheme: dark)', color: '#0b1120' },
-  ],
+  viewportFit: 'cover',
+  // No themeColor: the theme script owns that tag, because the user's choice can
+  // differ from the system setting.
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
+    // The theme script changes <html> before React hydrates it.
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
-        <AppNav />
-        <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
+        <Providers>
+          <AppShell>{children}</AppShell>
+        </Providers>
       </body>
     </html>
   );

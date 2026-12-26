@@ -22,7 +22,12 @@ export interface SubjectPatch {
   color?: string | null;
 }
 
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** Names are compared ignoring case, so "maths" duplicates "Maths" (4.2). */
+export function sameName(a: string, b: string): boolean {
+  return a.toLocaleLowerCase() === b.toLocaleLowerCase();
+}
 
 export async function addSubject(
   db: StudyQuestDatabase,
@@ -32,21 +37,14 @@ export async function addSubject(
   if (name.length === 0) {
     throw new RepositoryError('Subject name must not be empty.', 'VALIDATION');
   }
-  if (input.color != null && !HEX_COLOR.test(input.color)) {
-    throw new RepositoryError(
-      'Subject color must be a 6-digit hex value like #1a2b3c.',
-      'VALIDATION',
-    );
-  }
+  const color = input.color == null ? null : validatedColor(input.color);
   return db.transaction('rw', db.subjects, async () => {
-    const existing = await db.subjects.where('name').equals(name).first();
-    if (existing) {
-      throw new DuplicateNameError('subject', name);
-    }
+    const duplicate = await db.subjects.filter((s) => sameName(s.name, name)).first();
+    if (duplicate) throw new DuplicateNameError('subject', duplicate.name);
     const subject: Subject = {
       id: crypto.randomUUID(),
       name,
-      color: input.color ?? null,
+      color,
       createdAt: new Date().toISOString(),
     };
     await db.subjects.add(subject);
@@ -73,7 +71,7 @@ export async function updateSubject(
   return db.transaction('rw', db.subjects, async () => {
     const existing = await db.subjects.get(id);
     if (!existing) {
-      throw new RepositoryError(`Subject ${id} does not exist.`, 'NOT_FOUND');
+      throw new RepositoryError('This subject no longer exists.', 'NOT_FOUND');
     }
     let name = existing.name;
     if (patch.name !== undefined) {
@@ -82,8 +80,10 @@ export async function updateSubject(
         throw new RepositoryError('Subject name must not be empty.', 'VALIDATION');
       }
       if (trimmed !== existing.name) {
-        const dup = await db.subjects.where('name').equals(trimmed).first();
-        if (dup && dup.id !== id) throw new DuplicateNameError('subject', trimmed);
+        const duplicate = await db.subjects
+          .filter((s) => s.id !== id && sameName(s.name, trimmed))
+          .first();
+        if (duplicate) throw new DuplicateNameError('subject', duplicate.name);
       }
       name = trimmed;
     }
@@ -129,16 +129,13 @@ export async function deleteSubjectWithSnapshots(
     async () => {
       const subject = await db.subjects.get(id);
       if (!subject) {
-        throw new RepositoryError(`Subject ${id} does not exist.`, 'NOT_FOUND');
+        throw new RepositoryError('This subject no longer exists.', 'NOT_FOUND');
       }
 
       // 1. Snapshot topic names onto their sessions, then null refs.
       const topics = await db.topics.where('subjectId').equals(id).toArray();
       for (const topic of topics) {
-        const affected = await db.sessions
-          .where('topicId')
-          .equals(topic.id)
-          .toArray();
+        const affected = await db.sessions.where('topicId').equals(topic.id).toArray();
         for (const session of affected) {
           await db.sessions.put({
             ...session,
@@ -149,10 +146,7 @@ export async function deleteSubjectWithSnapshots(
       }
 
       // 2. Snapshot the subject name onto its sessions, then null refs.
-      const subjectSessions = await db.sessions
-        .where('subjectId')
-        .equals(id)
-        .toArray();
+      const subjectSessions = await db.sessions.where('subjectId').equals(id).toArray();
       for (const session of subjectSessions) {
         await db.sessions.put({
           ...session,
@@ -162,34 +156,27 @@ export async function deleteSubjectWithSnapshots(
       }
 
       // 3. Detach exam references (history keeps a name snapshot).
-      const affectedExams = await db.exams
-        .where('subjectId')
-        .equals(id)
-        .toArray();
+      const affectedExams = await db.exams.where('subjectId').equals(id).toArray();
       for (const exam of affectedExams) {
         await db.exams.put({
           ...exam,
           subjectId: null,
-          subjectNameSnapshot: exam.subjectNameSnapshot ?? subject.name,
+          subjectNameSnapshot: subject.name,
         });
       }
 
-      // 4. Detach any live timer references.
+      // 4. Detach a live timer, keeping the names for the session it will create.
       const timer = await db.timerState.get('active');
-      if (timer) {
-        let updated = { ...timer };
-        if (updated.subjectId === id) {
-          updated = { ...updated, subjectId: null };
-        }
-        if (updated.topicId != null && topics.some((t) => t.id === updated.topicId)) {
-          updated = { ...updated, topicId: null };
-        }
-        if (updated !== timer) {
-          await db.timerState.put({
-            ...updated,
-            updatedAt: new Date().toISOString(),
-          });
-        }
+      if (timer?.subjectId === id) {
+        const topic = topics.find((t) => t.id === timer.topicId);
+        await db.timerState.put({
+          ...timer,
+          subjectId: null,
+          subjectNameSnapshot: subject.name,
+          topicId: null,
+          topicNameSnapshot: topic?.name ?? timer.topicNameSnapshot ?? null,
+          updatedAt: new Date().toISOString(),
+        });
       }
 
       // 5. Delete topics, then the subject.

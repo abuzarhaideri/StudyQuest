@@ -1,21 +1,45 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, BookOpen, ChevronRight, Edit2, Loader2, Plus, Trash2, Check, X } from 'lucide-react';
-import { DuplicateNameError } from '@/lib/db/errors';
-import type { Subject } from '@/lib/db';
+import {
+  AlertCircle,
+  BookOpen,
+  ChevronRight,
+  Edit2,
+  Loader2,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { userMessage } from '@/lib/db/errors';
+import type { Subject, Topic } from '@/lib/db/schema';
+import type { SubjectInput } from '@/lib/db/subjects';
+import { computeCheckpointRatios } from '@/lib/calculations/subjectProgress';
+import { buttonClass } from '@/components/ui/buttonStyles';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Notice } from '@/components/ui/Notice';
+import { SubjectForm } from './SubjectForm';
 import type { UseSubjectsState } from './hooks/useSubjects';
+
+/** Focus returns to these buttons when the form they opened closes. */
+const ADD_BUTTON_ID = 'add-subject';
+const editButtonId = (subject: Subject) => `edit-subject-${subject.id}`;
 
 interface SubjectListProps {
   subjects: Subject[];
-  topicCounts: Record<string, number>;
+  topics: Topic[];
   loading: boolean;
   error: string | null;
+  onRetry: () => Promise<void>;
   onAdd: UseSubjectsState['add'];
   onUpdate: UseSubjectsState['update'];
   onDelete: UseSubjectsState['remove'];
+}
+
+function topicSummary(topics: Topic[]): string {
+  if (topics.length === 0) return 'No topics';
+  const percent = Math.round(computeCheckpointRatios(topics).overall * 100);
+  return `${topics.length} topic${topics.length === 1 ? '' : 's'}, ${percent}% done`;
 }
 
 /**
@@ -24,94 +48,49 @@ interface SubjectListProps {
  */
 export function SubjectList({
   subjects,
-  topicCounts,
+  topics,
   loading,
   error,
+  onRetry,
   onAdd,
   onUpdate,
   onDelete,
 }: SubjectListProps) {
   const [showAdd, setShowAdd] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [addError, setAddError] = useState<string | null>(null);
-  const [addSubmitting, setAddSubmitting] = useState(false);
-
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editSubmitting, setEditSubmitting] = useState(false);
-
   const [deleteTarget, setDeleteTarget] = useState<Subject | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const addInputRef = useRef<HTMLInputElement>(null);
-
-  const startAdd = useCallback(() => {
-    setShowAdd(true);
-    setNewName('');
-    setAddError(null);
-    setTimeout(() => addInputRef.current?.focus(), 0);
-  }, []);
-
-  async function handleAdd(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newName.trim()) {
-      setAddError('Subject name is required.');
-      return;
-    }
-    setAddSubmitting(true);
-    setAddError(null);
-    try {
-      await onAdd({ name: newName.trim() });
-      setShowAdd(false);
-      setNewName('');
-    } catch (err) {
-      if (err instanceof DuplicateNameError) {
-        setAddError(err.message);
-      } else {
-        setAddError(err instanceof Error ? err.message : 'Failed to add subject.');
-      }
-    } finally {
-      setAddSubmitting(false);
-    }
+  function clearMessages() {
+    setDeleteError(null);
+    setNotice(null);
   }
 
-  function startEdit(subject: Subject) {
-    setEditingId(subject.id);
-    setEditName(subject.name);
-    setEditError(null);
+  async function handleAdd(input: SubjectInput) {
+    clearMessages();
+    await onAdd(input);
+    setShowAdd(false);
+    setNotice(`Added subject "${input.name.trim()}".`);
   }
 
-  async function handleEditSave(id: string) {
-    if (!editName.trim()) {
-      setEditError('Subject name is required.');
-      return;
-    }
-    setEditSubmitting(true);
-    setEditError(null);
-    try {
-      await onUpdate(id, { name: editName.trim() });
-      setEditingId(null);
-    } catch (err) {
-      if (err instanceof DuplicateNameError) {
-        setEditError(err.message);
-      } else {
-        setEditError(err instanceof Error ? err.message : 'Failed to update subject.');
-      }
-    } finally {
-      setEditSubmitting(false);
-    }
+  async function handleEdit(id: string, input: SubjectInput) {
+    clearMessages();
+    await onUpdate(id, input);
+    setEditingId(null);
+    setNotice(`Saved subject "${input.name.trim()}".`);
   }
 
   async function handleDelete(subject: Subject) {
-    setDeleteError(null);
+    clearMessages();
     try {
       await onDelete(subject.id);
-      setDeleteTarget(null);
+      setNotice(`Deleted subject "${subject.name}".`);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Failed to delete subject.');
-      setDeleteTarget(null);
+      setDeleteError(userMessage(err, 'The subject could not be deleted.'));
     }
+    // Last, so that the row is gone when the dialog hands focus back.
+    setDeleteTarget(null);
   }
 
   if (loading) {
@@ -125,32 +104,47 @@ export function SubjectList({
 
   if (error) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+      <div
+        role="alert"
+        className="flex items-center gap-2 rounded-lg border border-danger bg-danger-surface p-4 text-sm text-danger"
+      >
         <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
         {error}
+        <button
+          type="button"
+          onClick={() => void onRetry()}
+          className="ml-auto rounded text-xs underline focus:outline-none focus:ring-2 focus:ring-danger"
+        >
+          Retry
+        </button>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      <Notice message={notice} />
       {deleteError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {deleteError}
         </p>
       )}
 
       {subjects.length === 0 && !showAdd ? (
         <div className="rounded-xl border border-dashed border-border p-10 text-center">
-          <BookOpen className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
+          <BookOpen
+            className="mx-auto mb-3 h-8 w-8 text-muted-foreground"
+            aria-hidden="true"
+          />
           <p className="text-sm font-medium text-foreground">No subjects yet</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Add a subject to start organising your study topics.
           </p>
           <button
             type="button"
-            onClick={startAdd}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+            id={ADD_BUTTON_ID}
+            onClick={() => setShowAdd(true)}
+            className={`mt-4 ${buttonClass('primary')}`}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add subject
@@ -159,53 +153,25 @@ export function SubjectList({
       ) : (
         <ul className="space-y-2" aria-label="Subject list">
           {subjects.map((subject) => (
-            <li
-              key={subject.id}
-              className="rounded-xl border border-border bg-card"
-            >
+            <li key={subject.id} className="rounded-xl border border-border bg-card">
               {editingId === subject.id ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleEditSave(subject.id);
-                  }}
-                  className="flex items-center gap-2 px-4 py-3"
-                >
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    aria-label="Subject name"
-                    autoFocus
-                    className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                  {editError && (
-                    <p role="alert" className="ml-2 text-xs text-red-600">
-                      {editError}
-                    </p>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={editSubmitting}
-                    aria-label="Save subject name"
-                    className="rounded p-1.5 text-primary hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors disabled:opacity-50"
-                  >
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingId(null)}
-                    aria-label="Cancel editing"
-                    className="rounded p-1.5 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </form>
+                <SubjectForm
+                  title={`Edit subject ${subject.name}`}
+                  nameLabel="Subject name"
+                  submitLabel="Save subject"
+                  cancelLabel="Cancel editing"
+                  initial={subject}
+                  returnFocusTo={editButtonId(subject)}
+                  failureMessage="The subject could not be updated."
+                  onSave={(input) => handleEdit(subject.id, input)}
+                  onCancel={() => setEditingId(null)}
+                />
               ) : (
                 <div className="flex items-center gap-2 px-4 py-3">
                   <Link
-                    href={`/subjects/${subject.id}`}
-                    className="flex flex-1 items-center gap-3 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                    // A fragment, unlike a query, is never sent to the web host.
+                    href={`/subjects/detail#${subject.id}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary rounded"
                   >
                     <span
                       className="h-3 w-3 shrink-0 rounded-full"
@@ -214,18 +180,23 @@ export function SubjectList({
                       }}
                       aria-hidden="true"
                     />
-                    <span className="flex-1 text-sm font-medium text-card-foreground">
-                      {subject.name}
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm font-medium text-card-foreground">
+                        {subject.name}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {topicSummary(topics.filter((t) => t.subjectId === subject.id))}
+                      </span>
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      {topicCounts[subject.id] ?? 0} topic
-                      {(topicCounts[subject.id] ?? 0) !== 1 ? 's' : ''}
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                   </Link>
                   <button
                     type="button"
-                    onClick={() => startEdit(subject)}
+                    id={editButtonId(subject)}
+                    onClick={() => setEditingId(subject.id)}
                     aria-label={`Edit subject ${subject.name}`}
                     className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
                   >
@@ -235,7 +206,7 @@ export function SubjectList({
                     type="button"
                     onClick={() => setDeleteTarget(subject)}
                     aria-label={`Delete subject ${subject.name}`}
-                    className="rounded p-1.5 text-muted-foreground hover:bg-red-50 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-400 transition-colors dark:hover:bg-red-950"
+                    className="rounded p-1.5 text-muted-foreground hover:bg-danger-surface hover:text-danger focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -248,54 +219,25 @@ export function SubjectList({
 
       {/* Add form */}
       {showAdd && (
-        <form
-          onSubmit={handleAdd}
-          className="flex items-start gap-2 rounded-xl border border-border bg-card px-4 py-3"
-          aria-label="Add subject"
-        >
-          <div className="flex-1">
-            <input
-              ref={addInputRef}
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Subject name"
-              aria-label="New subject name"
-              aria-describedby={addError ? 'add-subject-error' : undefined}
-              aria-invalid={!!addError}
-              className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-            {addError && (
-              <p id="add-subject-error" role="alert" className="mt-1 text-xs text-red-600">
-                {addError}
-              </p>
-            )}
-          </div>
-          <button
-            type="submit"
-            disabled={addSubmitting}
-            className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-          >
-            {addSubmitting ? 'Adding…' : 'Add'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowAdd(false);
-              setNewName('');
-              setAddError(null);
-            }}
-            className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-          >
-            Cancel
-          </button>
-        </form>
+        <div className="rounded-xl border border-border bg-card">
+          <SubjectForm
+            title="Add subject"
+            nameLabel="New subject name"
+            submitLabel="Add"
+            cancelLabel="Cancel"
+            returnFocusTo={ADD_BUTTON_ID}
+            failureMessage="The subject could not be added."
+            onSave={handleAdd}
+            onCancel={() => setShowAdd(false)}
+          />
+        </div>
       )}
 
       {subjects.length > 0 && !showAdd && (
         <button
           type="button"
-          onClick={startAdd}
+          id={ADD_BUTTON_ID}
+          onClick={() => setShowAdd(true)}
           className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary rounded"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -308,7 +250,7 @@ export function SubjectList({
         <ConfirmDialog
           open={true}
           title={`Delete "${deleteTarget.name}"?`}
-          message={`This will permanently delete the subject and all its topics. Study sessions will keep their historical record.`}
+          message="This will permanently delete the subject and all its topics. Study sessions and exams are kept and still show their names."
           confirmLabel="Delete"
           onConfirm={() => handleDelete(deleteTarget)}
           onCancel={() => setDeleteTarget(null)}
