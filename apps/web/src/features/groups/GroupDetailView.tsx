@@ -9,6 +9,7 @@ import { ApiError, cloudApi } from '@/lib/api';
 import { useCloudAction } from '@/lib/api/useCloudAction';
 import { useCloudQuery } from '@/lib/api/useCloudQuery';
 import { buttonClass } from '@/components/ui/buttonStyles';
+import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CloudData } from '@/features/authentication/CloudData';
@@ -27,13 +28,10 @@ import { JoinCode } from './JoinCode';
 export function GroupDetailView() {
   const id = useSearchParams().get('id') ?? '';
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-4">
       {/* The group's name is only known after loading, and missing when signed out. */}
       <h1 className="sr-only">Group details</h1>
-      <Link
-        href="/groups"
-        className="inline-flex items-center gap-1.5 rounded text-sm text-primary underline focus:outline-none focus:ring-2 focus:ring-primary"
-      >
+      <Link href="/groups" className={`-ml-3 self-start ${buttonClass('quiet')}`}>
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         All groups
       </Link>
@@ -167,8 +165,10 @@ function GroupDetail({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="break-words text-2xl font-bold text-foreground">{group.name}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <h2 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-[1.875rem]">
+          {group.name}
+        </h2>
+        <p className="mt-1 text-[0.9375rem] text-muted-foreground">
           {group.memberCount} member{group.memberCount === 1 ? '' : 's'}
           {group.isOwner && ', you are the owner'}
         </p>
@@ -185,18 +185,15 @@ function GroupDetail({
       )}
 
       <section aria-labelledby="group-board-heading" className="space-y-3">
-        <h2 id="group-board-heading" className="text-base font-semibold">
+        <h2 id="group-board-heading" className="text-lg font-semibold">
           Leaderboard
         </h2>
-        <SelfReportedNote />
         <GroupBoard key={boardVersion} id={group.id} account={account} />
+        <SelfReportedNote />
       </section>
 
-      <section aria-labelledby="members-heading" className="space-y-3">
-        <h2 id="members-heading" className="text-base font-semibold">
-          Members
-        </h2>
-        <ul className="divide-y divide-border rounded-xl border border-border bg-card shadow-sm">
+      <Card id="members" title="Members" flush>
+        <ul className="divide-y divide-border">
           {members.map((member) => (
             <UserRow
               key={member.username}
@@ -216,27 +213,20 @@ function GroupDetail({
             </UserRow>
           ))}
         </ul>
-      </section>
+      </Card>
 
-      {group.isOwner ? (
-        <button
-          type="button"
-          onClick={() => ask({ kind: 'delete' })}
-          className={buttonClass('danger')}
-        >
+      <button
+        type="button"
+        onClick={() => ask({ kind: group.isOwner ? 'delete' : 'leave' })}
+        className={buttonClass('warning')}
+      >
+        {group.isOwner ? (
           <Trash2 className="h-4 w-4" aria-hidden="true" />
-          Delete group
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => ask({ kind: 'leave' })}
-          className={buttonClass('danger')}
-        >
+        ) : (
           <LogOut className="h-4 w-4" aria-hidden="true" />
-          Leave group
-        </button>
-      )}
+        )}
+        {group.isOwner ? 'Delete group' : 'Leave group'}
+      </button>
 
       {confirmation && (
         <ConfirmDialog
@@ -263,10 +253,11 @@ function GroupBoard({ id, account }: { id: string; account: Account }) {
   const board = useLeaderboard(load);
   return (
     <CloudData query={board} loadingLabel="Loading the group leaderboard">
-      {({ entries }) => (
+      {({ entries, month }) => (
         <LeaderboardTable
           caption="Group leaderboard"
           entries={entries}
+          month={month}
           ownUsername={account.username}
         />
       )}

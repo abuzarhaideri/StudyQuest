@@ -26,20 +26,20 @@ export function TimerWatcher() {
   return (
     <div role="status">
       {message !== null && (
-        <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-primary bg-card p-4 text-sm text-card-foreground">
+        <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-highlight p-4 text-sm text-card-foreground">
           <p className="min-w-0 flex-1">{message}</p>
           {phase === 'completed' ? (
             <button
               type="button"
               onClick={() => void dismiss()}
-              className="rounded font-medium text-primary underline focus:outline-none focus:ring-2 focus:ring-primary"
+              className="rounded font-medium text-foreground underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Dismiss
             </button>
           ) : (
             <Link
               href="/focus"
-              className="rounded font-medium text-primary underline focus:outline-none focus:ring-2 focus:ring-primary"
+              className="rounded font-medium text-foreground underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Open timer
             </Link>

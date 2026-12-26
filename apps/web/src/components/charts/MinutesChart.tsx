@@ -53,7 +53,7 @@ function describe(label: string, points: MinutesPoint[]): string {
 function DataTable({ label, unit, points, goalMinutes }: MinutesChartProps) {
   return (
     <div
-      className="relative mt-2 max-h-72 overflow-y-auto rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+      className="relative mt-2 max-h-72 overflow-y-auto rounded-lg border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       role="region"
       aria-label={`${label}, table`}
       tabIndex={0}
@@ -78,14 +78,14 @@ function DataTable({ label, unit, points, goalMinutes }: MinutesChartProps) {
         <tbody className="divide-y divide-border">
           {points.map(({ key, title, minutes }) => (
             <tr key={key}>
-              <th scope="row" className="px-3 py-1.5 font-normal text-foreground">
+              <th scope="row" className="px-3 py-2 font-normal text-foreground">
                 {title}
               </th>
-              <td className="px-3 py-1.5 text-right tabular-nums text-foreground">
+              <td className="px-3 py-2 text-right tabular-nums text-foreground">
                 {formatMinutes(minutes)}
               </td>
               {goalMinutes !== undefined && (
-                <td className="px-3 py-1.5 text-right text-foreground">
+                <td className="px-3 py-2 text-right text-foreground">
                   {minutes >= goalMinutes ? 'Yes' : 'No'}
                 </td>
               )}
@@ -99,8 +99,7 @@ function DataTable({ label, unit, points, goalMinutes }: MinutesChartProps) {
 
 /**
  * Column chart of study minutes with a text summary as its accessible name and a
- * table with every value (7.1, 7.6). The accent colour is too pale on white, hence
- * the darker step for the light theme.
+ * table with every value (7.1, 7.6).
  */
 export function MinutesChart(props: MinutesChartProps) {
   const { label, points, goalMinutes, height = 220 } = props;
@@ -111,13 +110,13 @@ export function MinutesChart(props: MinutesChartProps) {
     Math.max(goalMinutes ?? 0, ...points.map(({ minutes }) => minutes)),
   );
   const pointOf = (key: unknown) => points.find((point) => point.key === key);
-  const barColor = (minutes: number) =>
-    goalMinutes === undefined || minutes >= goalMinutes
-      ? 'var(--color-primary)'
-      : 'var(--chart-below-goal)';
+  const barColor = (minutes: number) => {
+    if (goalMinutes === undefined) return 'var(--color-primary)';
+    return minutes >= goalMinutes ? 'var(--color-level-3)' : 'var(--color-level-2)';
+  };
 
   return (
-    <figure className="[--chart-below-goal:#0891b2] dark:[--chart-below-goal:var(--color-accent)]">
+    <figure>
       <div role="img" aria-label={describe(label, points)}>
         <ResponsiveContainer width="100%" height={height}>
           <BarChart
@@ -181,7 +180,7 @@ export function MinutesChart(props: MinutesChartProps) {
 
       {goalMinutes !== undefined && (
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <li className="flex items-center gap-1.5">
+          <li className="flex items-center gap-2">
             <span
               className="w-5 border-t-2 border-dashed border-muted-foreground"
               aria-hidden="true"
@@ -192,9 +191,9 @@ export function MinutesChart(props: MinutesChartProps) {
             { text: 'Goal reached', color: barColor(goalMinutes) },
             { text: 'Below the goal', color: barColor(0) },
           ].map(({ text, color }) => (
-            <li key={text} className="flex items-center gap-1.5">
+            <li key={text} className="flex items-center gap-2">
               <span
-                className="h-2.5 w-2.5 rounded-sm"
+                className="h-2.5 w-2.5 rounded-sm forced-color-adjust-none"
                 style={{ background: color }}
                 aria-hidden="true"
               />
@@ -205,10 +204,10 @@ export function MinutesChart(props: MinutesChartProps) {
       )}
 
       <details
-        className="mt-3 text-sm"
+        className="-mb-3 mt-1 text-sm lg:mb-0 lg:mt-2"
         onToggle={(event) => setTableOpen(event.currentTarget.open)}
       >
-        <summary className="w-fit cursor-pointer rounded text-xs font-medium text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary">
+        <summary className="w-fit cursor-pointer rounded py-3 text-[0.8125rem] font-medium lg:py-1 text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
           Show as table
         </summary>
         {/* Rendered on demand: "all time" can be a thousand rows. */}

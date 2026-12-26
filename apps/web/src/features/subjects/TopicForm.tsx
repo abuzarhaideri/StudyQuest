@@ -2,46 +2,58 @@
 
 import { useId, useState } from 'react';
 import { userMessage } from '@/lib/db/errors';
+import type { Subject } from '@/lib/db/schema';
 import { buttonClass } from '@/components/ui/buttonStyles';
 import { BusyButton } from '@/components/ui/BusyButton';
+import { FIELD, FIELD_ERROR, FIELD_LABEL } from '@/components/ui/fieldStyles';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 
-const LABEL = 'mb-1 block text-sm font-medium text-foreground';
-const INPUT =
-  'w-full rounded-lg border border-input-border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary';
+export interface TopicFormInput {
+  subjectId: string;
+  name: string;
+  note: string;
+}
 
 interface TopicFormProps {
-  /** Names the form for screen readers. */
+  /** Names the form for screen readers, for example with the topic it changes. */
   title: string;
+  /** Rank of the visible heading. */
+  level?: 2 | 3;
   nameLabel: string;
   noteLabel: string;
   submitLabel: string;
   initial?: { name: string; note: string };
+  /** Subjects to choose from, the first one preselected; one subject shows no choice. */
+  subjects: readonly Subject[];
   /** Id of the button that opened the form. */
   returnFocusTo: string;
   failureMessage: string;
-  onSave: (input: { name: string; note: string }) => Promise<void>;
+  onSave: (input: TopicFormInput) => Promise<void>;
   onCancel: () => void;
 }
 
 /** Name and notes of a new or existing topic (4.4, 4.9). Unmount it to close. */
 export function TopicForm({
   title,
+  level = 2,
   nameLabel,
   noteLabel,
   submitLabel,
-  initial = { name: '', note: '' },
+  initial,
+  subjects,
   returnFocusTo,
   failureMessage,
   onSave,
   onCancel,
 }: TopicFormProps) {
   const id = useId();
-  const [name, setName] = useState(initial.name);
-  const [note, setNote] = useState(initial.note);
+  const [subjectId, setSubjectId] = useState(subjects[0]?.id ?? '');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [note, setNote] = useState(initial?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useReturnFocus(returnFocusTo);
+  const Heading = level === 2 ? 'h2' : 'h3';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,7 +65,7 @@ export function TopicForm({
     setSaving(true);
     setError(null);
     try {
-      await onSave({ name, note });
+      await onSave({ subjectId, name, note });
     } catch (err) {
       setError(userMessage(err, failureMessage));
     } finally {
@@ -62,9 +74,12 @@ export function TopicForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} aria-label={title} className="space-y-3">
+    <form onSubmit={handleSubmit} aria-label={title} className="space-y-4">
+      <Heading className="text-lg font-semibold">
+        {initial ? 'Edit topic' : 'New topic'}
+      </Heading>
       <div>
-        <label htmlFor={`${id}-name`} className={LABEL}>
+        <label htmlFor={`${id}-name`} className={FIELD_LABEL}>
           {nameLabel}
         </label>
         <input
@@ -75,16 +90,35 @@ export function TopicForm({
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
           autoFocus
-          className={INPUT}
+          className={FIELD}
         />
         {error && (
-          <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-danger">
+          <p id={`${id}-error`} role="alert" className={FIELD_ERROR}>
             {error}
           </p>
         )}
       </div>
+      {subjects.length > 1 && (
+        <div>
+          <label htmlFor={`${id}-subject`} className={FIELD_LABEL}>
+            Subject
+          </label>
+          <select
+            id={`${id}-subject`}
+            value={subjectId}
+            onChange={(e) => setSubjectId(e.target.value)}
+            className={FIELD}
+          >
+            {subjects.map((subject) => (
+              <option key={subject.id} value={subject.id}>
+                {subject.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div>
-        <label htmlFor={`${id}-note`} className={LABEL}>
+        <label htmlFor={`${id}-note`} className={FIELD_LABEL}>
           {noteLabel}
         </label>
         <textarea
@@ -92,7 +126,7 @@ export function TopicForm({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           rows={2}
-          className={INPUT}
+          className={FIELD}
         />
       </div>
       <div className="flex flex-wrap gap-2">

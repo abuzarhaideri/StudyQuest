@@ -1,8 +1,10 @@
 'use client';
 
-import { AlertCircle, Loader2, Plus } from 'lucide-react';
+import { Loader2, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { LoadError } from '@/components/ui/LoadError';
 import { Notice } from '@/components/ui/Notice';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { buttonClass } from '@/components/ui/buttonStyles';
 import type { Exam } from '@/lib/db/schema';
 import { ExamForm, type ExamFormData } from './ExamForm';
@@ -49,22 +51,25 @@ export function ExamsView() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      {/* Page header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-foreground">Exams</h1>
-        <button
-          type="button"
-          id="add-exam"
-          onClick={openAddForm}
-          className={buttonClass('primary')}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add exam
-        </button>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Exams"
+        description="The next one is counted down on Home."
+        actions={
+          !showForm && (
+            <button
+              type="button"
+              id="add-exam"
+              onClick={openAddForm}
+              className={buttonClass('primary')}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add exam
+            </button>
+          )
+        }
+      />
 
-      {/* Add / Edit form */}
       {showForm && (
         <ExamForm
           key={editingExam?.id ?? 'new'}
@@ -75,9 +80,7 @@ export function ExamsView() {
         />
       )}
 
-      <div className="break-words">
-        <Notice message={notice} />
-      </div>
+      <Notice message={notice} />
 
       {/* Loading state */}
       {loading && (
@@ -88,22 +91,7 @@ export function ExamsView() {
       )}
 
       {/* Error state */}
-      {!loading && error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-lg border border-danger bg-danger-surface p-4 text-sm text-danger"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {error}
-          <button
-            type="button"
-            onClick={() => void reload()}
-            className="ml-auto rounded text-xs underline focus:outline-none focus:ring-2 focus:ring-danger"
-          >
-            Retry
-          </button>
-        </div>
-      )}
+      {!loading && error && <LoadError message={error} onRetry={() => void reload()} />}
 
       {/* Exam list */}
       {!loading && !error && (

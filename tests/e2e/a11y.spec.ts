@@ -5,6 +5,7 @@ import {
   TIMEZONE,
   exam,
   openWith,
+  preferences,
   session,
   subject,
   topic,
@@ -50,7 +51,10 @@ const button = (page: Page, name: string | RegExp) =>
 
 /** Each page with the ways to open what it hides at first. */
 const STATES: Record<string, Record<string, (page: Page) => Promise<void>>> = {
-  '/': {},
+  '/': {
+    'adding a topic': (page) => button(page, 'Add topic').click(),
+    'adding a subject': (page) => button(page, 'Add subject').click(),
+  },
   '/sessions': {
     'adding, with an error': async (page) => {
       await button(page, 'Add session').click();
@@ -67,6 +71,10 @@ const STATES: Record<string, Record<string, (page: Page) => Promise<void>>> = {
     'deleting a subject': (page) => button(page, 'Delete subject Biology').click(),
   },
   '/subjects/detail#bio': {
+    'editing the subject': (page) => button(page, 'Edit subject').click(),
+    'adding a topic': (page) => button(page, 'Add topic').click(),
+  },
+  '/subjects/detail#bio/cells': {
     'editing a topic': (page) => button(page, 'Edit topic Cells').click(),
     'deleting a topic': (page) => button(page, 'Delete topic Cells').click(),
   },
@@ -84,6 +92,7 @@ const STATES: Record<string, Record<string, (page: Page) => Promise<void>>> = {
     deleting: (page) => button(page, 'Delete exam Final').click(),
   },
   '/analytics': {},
+  '/profile': {},
   '/settings': {
     'confirming a deletion': async (page) => {
       await page.getByRole('checkbox', { name: 'Everything' }).check();
@@ -95,12 +104,13 @@ const STATES: Record<string, Record<string, (page: Page) => Promise<void>>> = {
   '/no-such-page': {},
 };
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const theme of ['light', 'dark'] as const) {
   for (const [path, states] of Object.entries(STATES)) {
-    test(`${path} passes axe in ${colorScheme} mode`, async ({ page }) => {
+    test(`${path} passes axe in the ${theme} theme`, async ({ page }) => {
       await page.clock.install({ time: NOW });
-      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      await openWith(page, path, RECORDS);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await openWith(page, path, { ...RECORDS, preferences: preferences(theme) });
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
       await scan(page, 'as opened');
       for (const [state, open] of Object.entries(states)) {
@@ -207,4 +217,25 @@ test('a dialog keeps the focus and gives it back', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
+});
+
+test('an open topic passes axe on a phone, where it replaces the list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWith(page, '/subjects/detail#bio/cells', RECORDS);
+  await expect(page.getByRole('heading', { name: 'Cells' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Biology');
+  await scan(page, 'open topic');
+});
+
+test('radio buttons show the focus in contrast themes', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await openWith(page, '/focus', RECORDS);
+  const radio = page.getByRole('radio', { name: '30 minutes' });
+  await expect(radio).toBeChecked();
+  await radio.focus();
+  await page.keyboard.press('ArrowRight');
+  const label = page.locator('label').filter({ has: page.locator(':focus') });
+  await expect(label).toHaveCSS('outline-style', 'solid');
 });

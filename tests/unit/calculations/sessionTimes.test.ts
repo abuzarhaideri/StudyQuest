@@ -126,7 +126,7 @@ describe('sessionLabel', () => {
 describe('formatDuration', () => {
   it('never shows 60 minutes left over', () => {
     expect([30, 59.7, 60, 90, 119.8].map(formatDuration)).toEqual([
-      '30 min',
+      '30m',
       '1h',
       '1h',
       '1h 30m',

@@ -8,6 +8,9 @@ import {
   RegisterForm as RegisterSchema,
 } from '@studyquest/shared';
 import { useOnline } from '@/hooks/useOnline';
+import { CARD } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { TEXT_LINK } from '@/components/ui/buttonStyles';
 import { LoadingSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from './AuthProvider';
 import { BusyButton } from '@/components/ui/BusyButton';
@@ -16,10 +19,6 @@ import { safeReturnPath, withReturnPath } from './returnPath';
 import { SharedDataNote } from './SharedDataNote';
 import { FormError, TextField } from './TextField';
 import { useCloudForm } from './useCloudForm';
-
-const CARD = 'space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm';
-const LINK =
-  'rounded font-medium text-primary underline focus:outline-none focus:ring-2 focus:ring-primary';
 
 export function LoginView() {
   return (
@@ -32,7 +31,7 @@ export function LoginView() {
           <LoginForm />
           <p className="text-sm text-muted-foreground">
             No account yet?{' '}
-            <Link href={withReturnPath('/register', next)} className={LINK}>
+            <Link href={withReturnPath('/register', next)} className={TEXT_LINK}>
               Create one
             </Link>
           </p>
@@ -53,7 +52,7 @@ export function RegisterView() {
           <RegisterForm />
           <p className="text-sm text-muted-foreground">
             Already have an account?{' '}
-            <Link href={withReturnPath('/login', next)} className={LINK}>
+            <Link href={withReturnPath('/login', next)} className={TEXT_LINK}>
               Sign in
             </Link>
           </p>
@@ -82,21 +81,20 @@ function AccountPage({
   }, [status, next, router]);
 
   return (
-    <div className="mx-auto max-w-md space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{intro}</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title={title} description={intro} />
       {status === 'not-configured' ? (
         <NotConfigured />
       ) : status === 'loading' || status === 'signed-in' ? (
         <LoadingSkeleton label="Checking your account" />
       ) : (
-        <>
-          <OfflineHint />
-          {children(next)}
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <div className="space-y-5">
+            <OfflineHint />
+            {children(next)}
+          </div>
           <SharedDataNote />
-        </>
+        </div>
       )}
     </div>
   );
@@ -105,7 +103,7 @@ function AccountPage({
 function OfflineHint() {
   if (useOnline()) return null;
   return (
-    <p className="rounded-lg border border-border bg-muted p-3 text-sm text-foreground">
+    <p className="rounded-lg bg-muted p-3 text-sm text-foreground">
       You&apos;re offline. Connect to the internet to continue.
     </p>
   );
@@ -119,7 +117,7 @@ function LoginForm() {
     submit: store.login,
   });
   return (
-    <form {...form.formProps} aria-label="Sign in" className={CARD}>
+    <form {...form.formProps} aria-label="Sign in" className={`space-y-4 p-5 ${CARD}`}>
       <TextField
         {...form.field('username')}
         label="Username"
@@ -149,7 +147,11 @@ function RegisterForm() {
     codeFields: { USERNAME_TAKEN: 'username' },
   });
   return (
-    <form {...form.formProps} aria-label="Create an account" className={CARD}>
+    <form
+      {...form.formProps}
+      aria-label="Create an account"
+      className={`space-y-4 p-5 ${CARD}`}
+    >
       <TextField
         {...form.field('username')}
         label="Username"

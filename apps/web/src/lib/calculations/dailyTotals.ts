@@ -115,6 +115,25 @@ export function dailyTotals(sessions: readonly SessionLike[]): DayTotal[] {
     .sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
+/**
+ * Whole minutes per local day, of everything or of one subject. Time that sessions
+ * share counts once, for the subject that had it first, like in the analytics.
+ */
+export function minutesPerDay(
+  sessions: readonly (SessionLike & { subjectId: string | null })[],
+  subjectId?: string,
+): Map<string, number> {
+  if (subjectId === undefined) {
+    return new Map(dailyTotals(sessions).map(({ day, minutes }) => [day, minutes]));
+  }
+  const studiedMs = new Map<string, number>();
+  for (const { day, session, startMs, endMs } of studyFragments(sessions)) {
+    if (session.subjectId !== subjectId) continue;
+    studiedMs.set(day, (studiedMs.get(day) ?? 0) + endMs - startMs);
+  }
+  return new Map([...studiedMs].map(([day, ms]) => [day, Math.floor(ms / MINUTE_MS)]));
+}
+
 /** True for days whose recorded time needs a second look (Requirement 3.7). */
 export function needsReview(total: DayTotal): boolean {
   return total.recordedMinutes > MAX_DAILY_MINUTES;

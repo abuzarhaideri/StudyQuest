@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { formatMinutes } from '../../apps/web/src/lib/calculations/format';
 import { putRecord, sessionRecord } from './helpers/studyDb';
 
 /**
@@ -76,7 +77,9 @@ test('two students sync, compare, become friends and share a group', async ({
 
   // Alice studied before having an account: two full days and one short one.
   await alice.goto('/');
-  await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(
+    alice.getByRole('heading', { name: 'Welcome to StudyQuest' }),
+  ).toBeVisible();
   await expect(() => study(alice, 3, 30)).toPass();
   await study(alice, 2, 360);
   await study(alice, 1, 400);
@@ -90,11 +93,23 @@ test('two students sync, compare, become friends and share a group', async ({
   await expect(alice.getByTestId('sync-status')).toHaveText(/^Synced/, {
     timeout: 20_000,
   });
+  // Hours count for the calendar month, which may have begun since she studied.
+  const minutesThisMonth = formatMinutes(
+    [30, 360, 400].reduce(
+      (sum, minutes, i) =>
+        day(3 - i).slice(0, 7) === day(0).slice(0, 7) ? sum + minutes : sum,
+      0,
+    ),
+  );
   const own = alice.locator('tr[aria-current="true"]');
   await expect(async () => {
     await alice.getByRole('button', { name: 'Refresh' }).click();
-    await expect(own).toHaveText(/^1Alice A.*@alice202 days$/, { timeout: 2000 });
+    await expect(own.getByRole('cell')).toHaveText(
+      ['1', '2 days', new RegExp(`^${minutesThisMonth}`), '20'],
+      { timeout: 2000 },
+    );
   }).toPass();
+  await expect(own.getByRole('rowheader')).toHaveText(/^Alice A.*@alice/);
   const summaries = sent.filter(
     ({ method, path }) => method === 'POST' && path.endsWith('/sync/summary'),
   );
@@ -118,6 +133,7 @@ test('two students sync, compare, become friends and share a group', async ({
   const friends = bob.getByRole('table', { name: 'Friends leaderboard' });
   await expect(friends.getByRole('row')).toHaveCount(3);
   await expect(friends.getByRole('row').nth(1)).toContainText('@alice');
+  await expect(friends.getByRole('row').nth(1)).toContainText(minutesThisMonth);
 
   // Groups
   await alice.goto('/groups');
@@ -158,7 +174,7 @@ test('two students sync, compare, become friends and share a group', async ({
   await alice.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
   await expect(alice.getByText(/^Your account is deleted\./)).toBeVisible();
   await bob.goto('/friends');
-  await expect(bob.getByRole('heading', { name: 'No friends yet' })).toBeVisible();
+  await expect(bob.getByText(/^No friends yet/)).toBeVisible();
 
   // Everything went to the API, and none of it was private.
   expect(new Set(sent.map(({ path }) => path.split('/')[0])).size).toBe(1);

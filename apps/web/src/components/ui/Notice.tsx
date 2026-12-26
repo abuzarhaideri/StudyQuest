@@ -27,7 +27,7 @@ export function Notice({ message }: { message: string | null }) {
       ref={ref}
       role="status"
       tabIndex={-1}
-      className={`text-sm text-success focus:outline-none ${message ? '' : 'sr-only'}`}
+      className={`break-words text-sm text-success focus:outline-none ${message ? '' : 'sr-only'}`}
     >
       {message}
     </p>

@@ -66,7 +66,7 @@ export function NotConfigured() {
       description="This copy of StudyQuest is not connected to a server, so there are no accounts, leaderboards, friends or groups. Everything else works and stays on this device."
       action={
         <Link href="/" className={buttonClass('secondary')}>
-          Go to your dashboard
+          Go to Home
         </Link>
       }
     />

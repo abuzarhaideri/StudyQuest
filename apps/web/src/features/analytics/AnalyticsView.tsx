@@ -1,44 +1,34 @@
 'use client';
 
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { TrendingUp } from 'lucide-react';
 import { DailyStudyChart } from '@/components/charts/DailyStudyChart';
 import { SubjectMinutesList } from '@/components/charts/SubjectMinutesList';
 import { WeeklyStudyChart } from '@/components/charts/WeeklyStudyChart';
+import { YearGridChart } from '@/components/charts/YearGridChart';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { LoadingSkeleton } from '@/components/ui/Skeleton';
-import { buttonClass } from '@/components/ui/buttonStyles';
+import { buttonClass, pillClass } from '@/components/ui/buttonStyles';
+import { colorOfGroup, subjectColors } from '@/features/subjects/subjectColors';
 import type { AnalyticsData, DateRangeOption } from '@/lib/calculations/analytics';
 import { formatDay, formatMinutes } from '@/lib/calculations/format';
+import type { Subject } from '@/lib/db/schema';
 import { CheckpointOverview } from './CheckpointOverview';
 import { ExportButton } from './ExportButton';
 import { useAnalytics } from './hooks/useAnalytics';
 
 const RANGES: { value: DateRangeOption; button: string; label: string }[] = [
-  { value: '7d', button: '7d', label: 'last 7 days' },
-  { value: '30d', button: '30d', label: 'last 30 days' },
-  { value: '90d', button: '90d', label: 'last 90 days' },
+  { value: '7d', button: '7 days', label: 'last 7 days' },
+  { value: '30d', button: '30 days', label: 'last 30 days' },
+  { value: '90d', button: '90 days', label: 'last 90 days' },
   { value: 'all', button: 'All', label: 'all time' },
 ];
 
-function Card({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
-      <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
+const HEADING = 'text-lg font-semibold tracking-tight';
 
 function RangePicker({
   value,
@@ -48,22 +38,14 @@ function RangePicker({
   onChange: (range: DateRangeOption) => void;
 }) {
   return (
-    <div
-      className="flex rounded-lg border border-border bg-card p-1"
-      role="group"
-      aria-label="Date range"
-    >
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Date range">
       {RANGES.map((range) => (
         <button
           key={range.value}
           type="button"
           onClick={() => onChange(range.value)}
           aria-pressed={value === range.value}
-          className={`min-h-8 rounded-md px-3 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-card ${
-            value === range.value
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-          }`}
+          className={pillClass(value === range.value)}
         >
           {range.button}
         </button>
@@ -72,15 +54,26 @@ function RangePicker({
   );
 }
 
-function StudyTime({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: string }) {
+function StudyTime({
+  data,
+  subjects,
+  rangeLabel,
+}: {
+  data: AnalyticsData;
+  subjects: readonly Subject[];
+  rangeLabel: string;
+}) {
+  const colors = useMemo(() => subjectColors(subjects), [subjects]);
   return (
-    <>
+    <div className="space-y-5">
       {data.reviewDays.length > 0 && (
         <Card
+          id="review"
+          level={3}
           title="Days to review"
-          hint="More than 24 hours were recorded on these days, so some sessions are probably wrong or entered twice. Totals count overlapping time once."
+          description="More than 24 hours were recorded on these days, so some sessions are probably wrong or entered twice. Totals count overlapping time once."
         >
-          <ul className="space-y-1 text-sm text-foreground">
+          <ul className="space-y-1 text-sm">
             {data.reviewDays.map(({ day, recordedMinutes }) => (
               <li key={day}>
                 {formatDay(day, { month: 'short', day: 'numeric', year: 'numeric' })}:{' '}
@@ -93,66 +86,103 @@ function StudyTime({ data, rangeLabel }: { data: AnalyticsData; rangeLabel: stri
           </Link>
         </Card>
       )}
-      <Card title={`Study time per day, ${rangeLabel}`}>
-        <DailyStudyChart label={`Study time per day, ${rangeLabel}`} days={data.daily} />
-      </Card>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,5fr)]">
+        <Card id="by-subject" level={3} title="By subject">
+          <SubjectMinutesList
+            subjects={data.subjects}
+            colorOf={(key) => colorOfGroup(key, colors)}
+          />
+        </Card>
+        <Card id="per-day" level={3} title="Per day">
+          <DailyStudyChart
+            label={`Study time per day, ${rangeLabel}`}
+            days={data.daily}
+          />
+        </Card>
+      </div>
       <Card
-        title={`Study time per week, ${rangeLabel}`}
-        hint="Weeks start on Monday. Only days inside the date range are counted."
+        id="per-week"
+        level={3}
+        title="Per week"
+        description="Weeks start on Monday. Only days inside the date range are counted."
       >
         <WeeklyStudyChart
           label={`Study time per week, ${rangeLabel}`}
           weeks={data.weekly}
         />
       </Card>
-      <Card title={`Study time by subject, ${rangeLabel}`}>
-        <SubjectMinutesList subjects={data.subjects} />
-      </Card>
-    </>
+    </div>
   );
 }
 
 export function AnalyticsView() {
-  const { dateRange, setDateRange, analytics, progress, loading, error, retry } =
-    useAnalytics();
+  const analysis = useAnalytics();
+  const { dateRange, setDateRange, analytics, year, loading, error, retry } = analysis;
   const rangeLabel = RANGES.find(({ value }) => value === dateRange)?.label ?? '';
+  const total = analytics?.daily.reduce((sum, { minutes }) => sum + minutes, 0) ?? 0;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-foreground">Analytics</h1>
-        <div className="flex flex-wrap items-start gap-3">
-          <RangePicker value={dateRange} onChange={setDateRange} />
-          <ExportButton />
-        </div>
-      </div>
+      <PageHeader
+        title="Analytics"
+        description="Everything here is counted on this device and stays on it."
+        actions={<ExportButton />}
+      />
 
       {loading && <LoadingSkeleton label="Loading your analytics" rows={4} />}
       {error && <ErrorState message={error} onRetry={retry} />}
       {!loading && !error && (
-        <>
-          {analytics ? (
-            <StudyTime data={analytics} rangeLabel={rangeLabel} />
-          ) : (
-            <EmptyState
-              icon={TrendingUp}
-              title={`No study time: ${rangeLabel}`}
-              description={
-                dateRange === 'all'
-                  ? 'Your charts appear here once you have recorded a study session.'
-                  : 'Pick a longer date range or record a study session.'
+        <div className="space-y-8">
+          {year && (
+            <Card
+              id="past-year"
+              title="Past year"
+              actions={
+                <span className="text-sm text-muted-foreground">
+                  {year.goalDays === 1 ? '1 goal day' : `${year.goalDays} goal days`}
+                </span>
               }
-              action={
-                <Link href="/sessions" className={buttonClass()}>
-                  Add a session
-                </Link>
-              }
-            />
+            >
+              <YearGridChart grid={year} />
+            </Card>
           )}
-          <Card title="Topic checkpoints">
-            <CheckpointOverview progress={progress} />
-          </Card>
-        </>
+          <section aria-labelledby="study-time-heading" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <h2 id="study-time-heading" className={HEADING}>
+                {analytics ? `${formatMinutes(total)}, ${rangeLabel}` : 'Study time'}
+              </h2>
+              {year && <RangePicker value={dateRange} onChange={setDateRange} />}
+            </div>
+            {analytics ? (
+              <StudyTime
+                data={analytics}
+                subjects={analysis.subjects}
+                rangeLabel={rangeLabel}
+              />
+            ) : (
+              <EmptyState
+                icon={TrendingUp}
+                title={year ? `No study time in the ${rangeLabel}` : 'No study time yet'}
+                description={
+                  year
+                    ? 'Pick a longer date range or record a study session.'
+                    : 'Your charts appear here once you have recorded a study session.'
+                }
+                action={
+                  <Link href="/sessions" className={buttonClass()}>
+                    Add a session
+                  </Link>
+                }
+              />
+            )}
+          </section>
+          <section aria-labelledby="checkpoints-heading" className="space-y-4">
+            <h2 id="checkpoints-heading" className={HEADING}>
+              Topic checkpoints
+            </h2>
+            <CheckpointOverview progress={analysis.progress} />
+          </section>
+        </div>
       )}
     </div>
   );

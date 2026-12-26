@@ -5,15 +5,19 @@ import { userMessage } from '@/lib/db/errors';
 import type { SubjectInput } from '@/lib/db/subjects';
 import { buttonClass } from '@/components/ui/buttonStyles';
 import { BusyButton } from '@/components/ui/BusyButton';
+import { FIELD, FIELD_ERROR, FIELD_LABEL } from '@/components/ui/fieldStyles';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { ColorPicker } from './ColorPicker';
 
 interface SubjectFormProps {
-  /** Names the form for screen readers. */
+  /** Names the form for screen readers, for example with the subject it changes. */
   title: string;
+  /** Rank of the visible heading. */
+  level?: 2 | 3;
   nameLabel: string;
   submitLabel: string;
-  cancelLabel: string;
+  /** What the subject looks like without a color of its own. */
+  automaticColor: string;
   initial?: { name: string; color: string | null };
   /** Id of the button that opened the form. */
   returnFocusTo: string;
@@ -25,21 +29,23 @@ interface SubjectFormProps {
 /** Name and color of a new or existing subject (4.1, 4.2). Unmount it to close. */
 export function SubjectForm({
   title,
+  level = 2,
   nameLabel,
   submitLabel,
-  cancelLabel,
-  initial = { name: '', color: null },
+  automaticColor,
+  initial,
   returnFocusTo,
   failureMessage,
   onSave,
   onCancel,
 }: SubjectFormProps) {
   const id = useId();
-  const [name, setName] = useState(initial.name);
-  const [color, setColor] = useState(initial.color);
+  const [name, setName] = useState(initial?.name ?? '');
+  const [color, setColor] = useState(initial?.color ?? null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useReturnFocus(returnFocusTo);
+  const Heading = level === 2 ? 'h2' : 'h3';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -60,12 +66,12 @@ export function SubjectForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} aria-label={title} className="space-y-3 px-4 py-3">
+    <form onSubmit={handleSubmit} aria-label={title} className="space-y-4">
+      <Heading className="text-lg font-semibold">
+        {initial ? 'Edit subject' : 'New subject'}
+      </Heading>
       <div>
-        <label
-          htmlFor={`${id}-name`}
-          className="mb-1 block text-sm font-medium text-foreground"
-        >
+        <label htmlFor={`${id}-name`} className={FIELD_LABEL}>
           {nameLabel}
         </label>
         <input
@@ -76,21 +82,26 @@ export function SubjectForm({
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
           autoFocus
-          className="w-full rounded-lg border border-input-border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          className={FIELD}
         />
         {error && (
-          <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-danger">
+          <p id={`${id}-error`} role="alert" className={FIELD_ERROR}>
             {error}
           </p>
         )}
       </div>
-      <ColorPicker name={`${id}-color`} value={color} onChange={setColor} />
+      <ColorPicker
+        name={`${id}-color`}
+        value={color}
+        automatic={automaticColor}
+        onChange={setColor}
+      />
       <div className="flex flex-wrap gap-2">
         <BusyButton type="submit" busy={saving}>
           {submitLabel}
         </BusyButton>
         <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
-          {cancelLabel}
+          Cancel
         </button>
       </div>
     </form>

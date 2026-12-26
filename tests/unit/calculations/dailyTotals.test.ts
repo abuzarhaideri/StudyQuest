@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   dailyTotals,
+  minutesPerDay,
   needsReview,
   studyFragments,
   type SessionLike,
@@ -149,5 +150,29 @@ describe('needsReview (3.7)', () => {
     expect(
       dailyTotals([session('2024-01-15T12:00:00.000Z', 1500)]).map(needsReview),
     ).toEqual([false, false]);
+  });
+});
+
+describe('minutesPerDay', () => {
+  const of = (subjectId: string | null, startedAtUtc: string, durationMin: number) => ({
+    ...session(startedAtUtc, durationMin),
+    subjectId,
+  });
+  const sessions = [
+    of('bio', '2024-01-15T10:00:00.000Z', 300),
+    of('chem', '2024-01-15T14:30:00.000Z', 60),
+    of(null, '2024-01-15T23:00:00.000Z', 120),
+  ];
+
+  it('gives the totals of the days, split at midnight', () => {
+    expect([...minutesPerDay(sessions)]).toEqual([
+      ['2024-01-15', 390],
+      ['2024-01-16', 60],
+    ]);
+  });
+
+  it('counts time shared by two subjects only for the first', () => {
+    expect([...minutesPerDay(sessions, 'bio')]).toEqual([['2024-01-15', 300]]);
+    expect([...minutesPerDay(sessions, 'chem')]).toEqual([['2024-01-15', 30]]);
   });
 });

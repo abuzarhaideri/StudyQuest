@@ -2,6 +2,7 @@ import { IDBKeyRange, indexedDB } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseBackup } from '../../apps/web/src/features/settings/storage/parseBackup';
 import { restoreBackup } from '../../apps/web/src/features/settings/storage/restoreBackup';
+import { resolveSessionTimes } from '../../apps/web/src/features/study/sessionTimes';
 import {
   EMPTY_CHECKPOINTS,
   StudyQuestDatabase,
@@ -119,6 +120,7 @@ describe('reading a backup file', () => {
     ['zero duration', { durationMin: 0 }],
     ['text as duration', { durationMin: '60' }],
     ['no duration', { durationMin: null }],
+    ['a length no session can have', { durationMin: 2881 }],
     ['an unreadable start', { startedAtUtc: 'yesterday' }],
     ['a start without a timezone', { startedAtUtc: '2026-01-05T09:00:00' }],
     ['an unknown timezone', { tz: 'Mars/Olympus' }],
@@ -139,6 +141,27 @@ describe('reading a backup file', () => {
     const backup = parse({ ...FULL, sessions: [{ ...session, ...change }, session] });
     expect(backup.sessions).toEqual([session]);
     expect(backup.damaged).toBe(1);
+  });
+
+  it('keeps the longest session the form allows, across the end of summer time', () => {
+    const { times } = resolveSessionTimes(
+      '2025-10-25',
+      '12:00',
+      '11:59',
+      'Europe/Berlin',
+    ) as { times: { startMs: number; durationMin: number } };
+    expect(times.durationMin).toBe(25 * 60 - 1);
+    const longest = {
+      ...session,
+      startedAtUtc: new Date(times.startMs).toISOString(),
+      durationMin: times.durationMin,
+      tz: 'Europe/Berlin',
+      dayLocal: '2025-10-25',
+    };
+    expect(parse({ sessions: [longest] })).toMatchObject({
+      sessions: [longest],
+      damaged: 0,
+    });
   });
 
   it('leaves out damaged subjects, topics and exams', () => {

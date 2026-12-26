@@ -1,5 +1,6 @@
 'use client';
 
+import { FIELD, FIELD_LABEL } from '@/components/ui/fieldStyles';
 import type { Subject, Topic } from '@/lib/db/schema';
 
 /** Select value meaning "leave the deleted subject or topic as recorded". */
@@ -25,10 +26,6 @@ interface SubjectTopicFieldsProps {
   onChange: (subjectId: string, topicId: string) => void;
 }
 
-const LABEL = 'mb-1 block text-sm font-medium text-foreground';
-const SELECT =
-  'w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60';
-
 /** Optional subject select with a topic select that depends on it. */
 export function SubjectTopicFields({
   idPrefix,
@@ -53,7 +50,7 @@ export function SubjectTopicFields({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="min-w-0">
-        <label htmlFor={`${idPrefix}-subject`} className={LABEL}>
+        <label htmlFor={`${idPrefix}-subject`} className={FIELD_LABEL}>
           Subject <span className="text-muted-foreground">(optional)</span>
         </label>
         <select
@@ -64,7 +61,7 @@ export function SubjectTopicFields({
             // Going back to the recorded subject also restores its deleted topic.
             onChange(next, detachedTopicFor(next) === null ? '' : DETACHED);
           }}
-          className={SELECT}
+          className={FIELD}
         >
           <option value="">No subject</option>
           {detachedSubject !== null && (
@@ -79,7 +76,7 @@ export function SubjectTopicFields({
       </div>
 
       <div className="min-w-0">
-        <label htmlFor={`${idPrefix}-topic`} className={LABEL}>
+        <label htmlFor={`${idPrefix}-topic`} className={FIELD_LABEL}>
           Topic <span className="text-muted-foreground">(optional)</span>
         </label>
         <select
@@ -87,7 +84,7 @@ export function SubjectTopicFields({
           value={topicId}
           onChange={(e) => onChange(subjectId, e.target.value)}
           disabled={!hasTopicChoice}
-          className={SELECT}
+          className={FIELD}
         >
           <option value="">{noTopicLabel}</option>
           {detachedTopic !== null && (

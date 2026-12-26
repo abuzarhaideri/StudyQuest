@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, X } from 'lucide-react';
 import { BusyButton } from '@/components/ui/BusyButton';
 import { buttonClass } from '@/components/ui/buttonStyles';
+import { CARD } from '@/components/ui/Card';
+import { FIELD, FIELD_ERROR, FIELD_LABEL } from '@/components/ui/fieldStyles';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { formatDay } from '@/lib/calculations/format';
 import { runtimeTimezone, todayLocal } from '@/lib/db/dayKey';
@@ -22,6 +23,8 @@ interface CommonProps {
   subjects: Subject[];
   topics: Topic[];
   onCancel: () => void;
+  /** Inside a card: no edge of its own. */
+  bare?: boolean;
 }
 
 type SessionFormProps = CommonProps &
@@ -86,11 +89,6 @@ function toPatch(
   return patch;
 }
 
-const LABEL = 'mb-1 block text-sm font-medium text-foreground';
-const INPUT =
-  'w-full min-w-0 rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary';
-const ERROR = 'mt-1 text-xs text-danger';
-
 /**
  * Creates or edits a session (Requirements 3.1, 3.2, 3.4, 3.8, 4.10). An
  * edited session keeps the timezone it was recorded in.
@@ -101,6 +99,7 @@ export function SessionForm({
   topics,
   onSubmit,
   onCancel,
+  bare = false,
 }: SessionFormProps) {
   const [initial] = useState(() => initialValues(session));
   const [values, setValues] = useState(initial);
@@ -170,7 +169,7 @@ export function SessionForm({
 
   const timeError = (field: 'date' | 'startTime' | 'endTime', errorId: string) =>
     errors[field] ? (
-      <p id={errorId} role="alert" className={ERROR}>
+      <p id={errorId} role="alert" className={FIELD_ERROR}>
         {errors[field]}
       </p>
     ) : null;
@@ -179,64 +178,66 @@ export function SessionForm({
     <form
       onSubmit={handleSubmit}
       aria-label={session ? 'Edit session' : 'Add session'}
-      className="space-y-4 rounded-xl border border-border bg-card p-5"
+      className={`space-y-4 p-5 ${bare ? '' : CARD}`}
       noValidate
     >
-      <h2 className="text-base font-semibold text-card-foreground">
-        {session ? 'Edit Session' : 'New Session'}
+      <h2 className="text-lg font-semibold">
+        {session ? 'Edit session' : 'New session'}
       </h2>
 
-      <div>
-        <label htmlFor={`${id}-date`} className={LABEL}>
-          Date
-        </label>
-        <input
-          ref={firstInputRef}
-          id={`${id}-date`}
-          type="date"
-          value={values.date}
-          onChange={(e) => change({ date: e.target.value })}
-          aria-describedby={errors.date ? `${id}-date-error` : undefined}
-          aria-invalid={!!errors.date}
-          className={INPUT}
-        />
-        {timeError('date', `${id}-date-error`)}
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 min-[360px]:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="min-w-0">
-          <label htmlFor={`${id}-start`} className={LABEL}>
-            Start time
+          <label htmlFor={`${id}-date`} className={FIELD_LABEL}>
+            Date
           </label>
           <input
-            id={`${id}-start`}
-            type="time"
-            value={values.startTime}
-            onChange={(e) => change({ startTime: e.target.value })}
-            aria-describedby={errors.startTime ? `${id}-start-error` : undefined}
-            aria-invalid={!!errors.startTime}
-            className={INPUT}
+            ref={firstInputRef}
+            id={`${id}-date`}
+            type="date"
+            value={values.date}
+            onChange={(e) => change({ date: e.target.value })}
+            aria-describedby={errors.date ? `${id}-date-error` : undefined}
+            aria-invalid={!!errors.date}
+            className={FIELD}
           />
-          {timeError('startTime', `${id}-start-error`)}
+          {timeError('date', `${id}-date-error`)}
         </div>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-end`} className={LABEL}>
-            End time
-          </label>
-          <input
-            id={`${id}-end`}
-            type="time"
-            value={values.endTime}
-            onChange={(e) => change({ endTime: e.target.value })}
-            aria-describedby={`${id}-length${errors.endTime ? ` ${id}-end-error` : ''}`}
-            aria-invalid={!!errors.endTime}
-            className={INPUT}
-          />
-          {timeError('endTime', `${id}-end-error`)}
+
+        <div className="grid grid-cols-1 gap-4 min-[22.5rem]:grid-cols-2">
+          <div className="min-w-0">
+            <label htmlFor={`${id}-start`} className={FIELD_LABEL}>
+              Start time
+            </label>
+            <input
+              id={`${id}-start`}
+              type="time"
+              value={values.startTime}
+              onChange={(e) => change({ startTime: e.target.value })}
+              aria-describedby={errors.startTime ? `${id}-start-error` : undefined}
+              aria-invalid={!!errors.startTime}
+              className={FIELD}
+            />
+            {timeError('startTime', `${id}-start-error`)}
+          </div>
+          <div className="min-w-0">
+            <label htmlFor={`${id}-end`} className={FIELD_LABEL}>
+              End time
+            </label>
+            <input
+              id={`${id}-end`}
+              type="time"
+              value={values.endTime}
+              onChange={(e) => change({ endTime: e.target.value })}
+              aria-describedby={`${id}-length${errors.endTime ? ` ${id}-end-error` : ''}`}
+              aria-invalid={!!errors.endTime}
+              className={FIELD}
+            />
+            {timeError('endTime', `${id}-end-error`)}
+          </div>
         </div>
       </div>
 
-      <p id={`${id}-length`} className="text-xs text-muted-foreground">
+      <p id={`${id}-length`} className="text-sm text-muted-foreground">
         {times && `Duration: ${formatDuration(times.durationMin)}.`}
         {times?.endsNextDay && (
           <strong className="font-medium text-foreground">
@@ -264,7 +265,7 @@ export function SessionForm({
       />
 
       <div>
-        <label htmlFor={`${id}-notes`} className={LABEL}>
+        <label htmlFor={`${id}-notes`} className={FIELD_LABEL}>
           Notes <span className="text-muted-foreground">(optional)</span>
         </label>
         <textarea
@@ -272,7 +273,7 @@ export function SessionForm({
           value={values.note}
           onChange={(e) => change({ note: e.target.value })}
           rows={2}
-          className={INPUT}
+          className={FIELD}
           placeholder="What did you study?"
         />
       </div>
@@ -283,13 +284,11 @@ export function SessionForm({
         </p>
       )}
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         <BusyButton type="submit" busy={submitting}>
-          <Check className="h-4 w-4" aria-hidden="true" />
           {session ? 'Save changes' : 'Add session'}
         </BusyButton>
         <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
-          <X className="h-4 w-4" aria-hidden="true" />
           Cancel
         </button>
       </div>

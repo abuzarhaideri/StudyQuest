@@ -2,8 +2,9 @@
  * Shared API DTO types.
  *
  * Privacy boundary (9.3, 14.5): anything describing ANOTHER user carries only
- * username, display name, XP and current streak. Internal user ids are never
- * exposed for other users, so routes address people by username.
+ * username, display name, XP, current streak and the minutes studied in the current
+ * month. Single days are never exposed, and neither are internal user ids, so routes
+ * address people by username.
  */
 
 /** The signed-in user's own account. */
@@ -76,11 +77,15 @@ export interface LeaderboardEntry {
   username: string;
   xp: number;
   currentStreak: number;
+  /** Self-reported minutes in the month the response names. */
+  monthMinutes: number;
 }
 
 /** Every leaderboard response carries the self-reported marker (8.11, 9.1). */
 export interface LeaderboardResponse {
   entries: LeaderboardEntry[];
+  /** The month `monthMinutes` covers, 'YYYY-MM' (UTC). */
+  month: string;
   selfReported: true;
 }
 

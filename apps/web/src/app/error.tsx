@@ -28,13 +28,13 @@ export default function PageError({
         message={
           outdated
             ? 'StudyQuest may have been updated, or the connection dropped. Reload to continue.'
-            : 'Your saved study data is not affected. Try again, or go back to your dashboard.'
+            : 'Your saved study data is not affected. Try again, or go back to Home.'
         }
         onRetry={outdated ? () => window.location.reload() : reset}
         retryLabel={outdated ? 'Reload' : 'Try again'}
         actions={
           <Link href="/" className={buttonClass('secondary')}>
-            Go to your dashboard
+            Go to Home
           </Link>
         }
       />

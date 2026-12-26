@@ -8,6 +8,7 @@ import type {
   PublicUser,
 } from '@studyquest/shared';
 import { expectedPasswordKey } from '../unit/helpers/passwordKey';
+import { preferences } from './helpers/studyData';
 import { putRecord, readStore, sessionRecord } from './helpers/studyDb';
 
 /**
@@ -149,7 +150,10 @@ class MockApi {
         return [200, this.groupBody()];
       case 'GET /leaderboard/friends':
       case 'GET /leaderboard/group/g1':
-        return [200, { entries: this.scores.slice(0, 2), selfReported: true }];
+        return [
+          200,
+          { entries: this.scores.slice(0, 2), month: '2026-01', selfReported: true },
+        ];
       case 'POST /sync/summary':
         return [200, { accepted: true, qualifying: false }];
     }
@@ -159,7 +163,7 @@ class MockApi {
       const offset = Number(url.searchParams.get('offset'));
       const limit = Number(url.searchParams.get('limit'));
       const entries = this.scores.slice(offset, offset + limit);
-      return [200, { entries, selfReported: true }];
+      return [200, { entries, month: '2026-01', selfReported: true }];
     }
     if (url.pathname === '/users/search') {
       const user = person(url.searchParams.get('q') ?? '');
@@ -224,6 +228,7 @@ function ranking(count: number): LeaderboardEntry[] {
           displayName: 'Alice',
           xp: 480,
           currentStreak: 1,
+          monthMinutes: 65,
         }
       : {
           rank: i + 1,
@@ -231,6 +236,7 @@ function ranking(count: number): LeaderboardEntry[] {
           displayName: `Student ${i + 1}`,
           xp: 500 - i * 10,
           currentStreak: 9,
+          monthMinutes: 6000,
         },
   );
 }
@@ -238,7 +244,7 @@ function ranking(count: number): LeaderboardEntry[] {
 /** Opens the app once so that its database exists, and stores a session in it. */
 async function studied(page: Page, id = 'past') {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(async () => {
     await putRecord(
       page,
@@ -266,6 +272,12 @@ async function addSessionByHand(page: Page) {
   await expect
     .poll(async () => (await readStore(page, 'sessions')).map(({ note }) => note))
     .toContain('added without the server');
+}
+
+/** Opens the leaderboard of all users, which is the second tab. */
+async function openGlobalBoard(page: Page) {
+  await page.goto('/leaderboard');
+  await page.getByRole('tab', { name: 'Global' }).click();
 }
 
 let api: MockApi;
@@ -323,6 +335,9 @@ test('registering checks the form, says what is shared and syncs totals only', a
   const shared = page.getByRole('region', { name: /what is shared/i });
   await expect(shared).toContainText('the date, your timezone and the total minutes');
   await expect(shared).toContainText(
+    'your display name, username, XP, current streak and the hours you studied this month.',
+  );
+  await expect(shared).toContainText(
     'Never leaves this device: sessions, subjects, topics, notes and exams.',
   );
 
@@ -371,20 +386,25 @@ test('registering checks the form, says what is shared and syncs totals only', a
 test('the leaderboard is labelled, marks my row and has pages', async ({ page }) => {
   api.signedIn = true;
   api.scores = ranking(30);
-  await page.goto('/leaderboard');
+  await openGlobalBoard(page);
 
-  await expect(page.getByText('Self-reported', { exact: true })).toBeVisible();
+  await expect(page.getByText('Self-reported.', { exact: true })).toBeVisible();
   const table = page.getByRole('table', { name: 'Global leaderboard, page 1' });
-  await expect(table.getByRole('columnheader')).toHaveText([
-    'Rank',
-    'Name',
-    'XP',
-    'Streak',
-  ]);
+  for (const name of ['Rank', 'Name', 'Streak', 'Study time in January', 'XP']) {
+    await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible();
+  }
   await expect(table.getByRole('row')).toHaveCount(26);
   const own = table.locator('tr[aria-current="true"]');
   await expect(own).toHaveCount(1);
-  await expect(own).toHaveText('2AliceYou@alice4801 day');
+  await expect(own.getByRole('rowheader')).toHaveText(/^AliceYou@alice/);
+  // On the narrowest screens the hours move below the name.
+  const hours = own.getByRole('rowheader').getByText('1-day streak, 1h 5m');
+  await expect(hours).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(hours).toBeVisible();
+  await expect(own.getByRole('cell')).toHaveCount(2);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(own.getByRole('cell')).toHaveText(['2', '1 day', /^1h 5m/, '480']);
 
   await expect(page.getByRole('button', { name: 'Previous page' })).toBeDisabled();
   await page.getByRole('button', { name: 'Next page' }).click();
@@ -393,17 +413,20 @@ test('the leaderboard is labelled, marks my row and has pages', async ({ page })
   await expect(second.getByRole('row').nth(1)).toContainText('Student 26');
   await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
 
-  await page.getByRole('tab', { name: 'Global' }).press('ArrowRight');
+  await page.getByRole('tab', { name: 'Global' }).press('ArrowLeft');
   await expect(page.getByRole('tab', { name: 'Friends' })).toBeFocused();
   const friends = page.getByRole('table', { name: 'Friends leaderboard' });
   await expect(friends.getByRole('row')).toHaveCount(3);
-  await expect(page.getByText('Self-reported', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('You are 2nd of 2, 20 XP behind Student 1', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('Self-reported.', { exact: true })).toBeVisible();
 });
 
 test('paging the leaderboard keeps keyboard focus on the pager', async ({ page }) => {
   api.signedIn = true;
   api.scores = ranking(30);
-  await page.goto('/leaderboard');
+  await openGlobalBoard(page);
   const previous = page.getByRole('button', { name: 'Previous page' });
   const next = page.getByRole('button', { name: 'Next page' });
   await expect(page.getByRole('table')).toBeVisible();
@@ -445,7 +468,7 @@ test('a failed leaderboard can be loaded again', async ({ page }) => {
   await page.route('**/v1/leaderboard/global**', (route) =>
     route.fulfill({ status: 502, body: '<h1>Bad gateway</h1>' }),
   );
-  await page.goto('/leaderboard');
+  await openGlobalBoard(page);
   const error = page.getByRole('main').getByRole('alert');
   await expect(error).toContainText('This could not be loaded');
   await page.unroute('**/v1/leaderboard/global**');
@@ -459,7 +482,7 @@ test('joining a group by code, and leaving it again', async ({ page }) => {
   api.signedIn = true;
   api.scores = ranking(2);
   await page.goto('/groups');
-  await expect(page.getByRole('heading', { name: 'No groups yet' })).toBeVisible();
+  await expect(page.getByText(/^No groups yet/)).toBeVisible();
 
   const code = page.getByLabel('Join code');
   await code.fill('nope');
@@ -479,7 +502,7 @@ test('joining a group by code, and leaving it again', async ({ page }) => {
     joinCode: 'ABCDEFGH23',
   });
   await expect(page.getByRole('table', { name: 'Group leaderboard' })).toBeVisible();
-  await expect(page.getByText('Self-reported', { exact: true })).toBeVisible();
+  await expect(page.getByText('Self-reported.', { exact: true })).toBeVisible();
   // Members neither see the code nor owner actions.
   await expect(page.getByRole('heading', { name: 'Join code' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^(Remove|Delete)/ })).toHaveCount(0);
@@ -491,7 +514,7 @@ test('joining a group by code, and leaving it again', async ({ page }) => {
   await page.getByRole('button', { name: 'Leave group' }).click();
   await dialog.getByRole('button', { name: 'Leave group' }).click();
   await expect(page).toHaveURL('/groups');
-  await expect(page.getByRole('heading', { name: 'No groups yet' })).toBeVisible();
+  await expect(page.getByText(/^No groups yet/)).toBeVisible();
   expect(api.sent('DELETE', '/groups/g1/members/alice')).toHaveLength(1);
 });
 
@@ -542,10 +565,38 @@ test('a group I was removed from shows nothing any more (10.5)', async ({ page }
 
 // ─── Friends ─────────────────────────────────────────────────────────────────
 
+test('friends are listed by their hours this month, also without them', async ({
+  page,
+}) => {
+  api.signedIn = true;
+  api.friends = [BOB, { username: 'zoe', displayName: 'Zoe' }];
+  const score = { xp: 0, currentStreak: 0, rank: 1 };
+  api.scores = [
+    { ...score, username: 'zoe', displayName: 'Zoe', currentStreak: 4, monthMinutes: 90 },
+    { ...score, username: 'bob', displayName: 'Bob', monthMinutes: 30 },
+  ];
+  await page.goto('/friends');
+  const rows = page.getByRole('region', { name: 'Your friends' }).getByRole('listitem');
+  await expect(rows).toHaveText([/Zoe.*4-day streak.*1h 30m/, /Bob.*30m/]);
+  await expect(page.getByText('self-reported study time in January')).toBeVisible();
+
+  await page.route('**/v1/leaderboard/friends', (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  );
+  await page.reload();
+  await expect(rows).toHaveText([/Bob/, /Zoe/]);
+  await expect(rows.first()).not.toContainText('30m');
+  await expect(page.getByText(/^Study hours could not be loaded/)).toBeVisible();
+  await page.unroute('**/v1/leaderboard/friends');
+  await page.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(rows).toHaveText([/Zoe.*1h 30m/, /Bob.*30m/]);
+  await expect(rows.first().locator('..')).toBeFocused();
+});
+
 test('finding, accepting and removing friends', async ({ page }) => {
   api.signedIn = true;
   await page.goto('/friends');
-  await expect(page.getByRole('heading', { name: 'No friends yet' })).toBeVisible();
+  await expect(page.getByText(/^No friends yet/)).toBeVisible();
 
   const username = page.getByLabel('Username');
   const search = page.getByRole('button', { name: 'Search' });
@@ -579,7 +630,7 @@ test('finding, accepting and removing friends', async ({ page }) => {
     .getByRole('dialog', { name: 'Remove @bob?' })
     .getByRole('button', { name: 'Remove friend' })
     .click();
-  await expect(page.getByRole('heading', { name: 'No friends yet' })).toBeVisible();
+  await expect(page.getByText(/^No friends yet/)).toBeVisible();
   expect(api.friends).toEqual([]);
 });
 
@@ -594,6 +645,8 @@ test('an expired session falls back to local mode with all data (15.3)', async (
   await page.goto('/leaderboard');
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.getByTestId('sync-status')).toHaveText(/^Synced/);
+  // The scores load again after a sync, and must not be what finds the session expired.
+  await page.waitForLoadState('networkidle');
 
   api.signedIn = false;
   await page.getByRole('button', { name: 'Refresh' }).click();
@@ -629,7 +682,7 @@ for (const failure of ['down', 'hangs'] as const) {
     api.failure = failure;
     await studied(page);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await addSessionByHand(page);
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
     expect(await readStore(page, 'sessions')).toHaveLength(2);
@@ -738,6 +791,24 @@ for (const purge of [false, true]) {
   });
 }
 
+test('the profile shows whose it is and leads to the account', async ({ page }) => {
+  await studied(page);
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your profile');
+  await expect(page.getByText('1h 35m').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await page.getByLabel('Username').fill('alice');
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page).toHaveURL('/profile');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Alice');
+  await expect(page.getByRole('main').getByText('@alice')).toBeVisible();
+  await page.getByRole('link', { name: 'Edit account' }).click();
+  await expect(page).toHaveURL('/settings#account');
+  await expect(page.getByRole('region', { name: 'Account' })).toBeInViewport();
+});
+
 test('signing out in one tab signs the other one out', async ({ page, context }) => {
   api.signedIn = true;
   await page.goto('/leaderboard');
@@ -753,12 +824,12 @@ test('signing out in one tab signs the other one out', async ({ page, context })
 
 // ─── Layout and accessibility ────────────────────────────────────────────────
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`cloud pages fit a phone and pass axe in ${colorScheme} mode`, async ({
-    page,
-  }) => {
+for (const theme of ['light', 'dark'] as const) {
+  test(`cloud pages fit a phone and pass axe in the ${theme} theme`, async ({ page }) => {
     test.slow();
-    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await studied(page);
+    await putRecord(page, 'preferences', preferences(theme)[0]);
     await page.setViewportSize({ width: 360, height: 740 });
     api.group = { name: 'W'.repeat(50), joinCode: 'ABCDEFGHJK234567', ownerIsMe: true };
     api.members = [ME, { username: 'x'.repeat(30), displayName: 'M'.repeat(50) }];
@@ -772,6 +843,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         displayName: 'Z'.repeat(50),
         xp: 123_450,
         currentStreak: 1000,
+        monthMinutes: 44_640,
       },
     ];
 
@@ -784,12 +856,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
       [true, '/groups', 'Your groups'],
       [true, '/groups/detail?id=g1', 'Members'],
       [true, '/settings', 'Account'],
+      [true, '/profile', 'Total study time'],
     ];
     for (const [signedIn, path, ready] of pages) {
       api.signedIn = signedIn;
       await page.goto(path);
       await expect(page.getByRole('heading', { name: ready }).first()).toBeVisible();
       await expect(page.getByText(/^(Loading|Checking)/)).toHaveCount(0);
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );

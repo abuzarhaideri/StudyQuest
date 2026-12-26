@@ -35,7 +35,7 @@ export function CloudData<T>({
           <button
             type="button"
             onClick={() => void reload()}
-            className="rounded font-medium underline focus:outline-none focus:ring-2 focus:ring-primary"
+            className="rounded font-medium underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Reload
           </button>

@@ -46,7 +46,7 @@ test('creates, edits and deletes an exam with a subject', async ({ page }) => {
   await form.getByLabel('Notes').fill('Room 4');
   await form.getByRole('button', { name: 'Add exam' }).click();
   await expect(upcoming(page).getByRole('listitem')).toHaveText(
-    /Final.*Jun 26, 2024.*14 days left.*Maths.*Room 4/,
+    /Final.*Jun 26, 2024.*Maths.*Room 4.*14 days left/,
   );
 
   await page.getByRole('button', { name: 'Edit exam Final' }).click();
@@ -55,7 +55,7 @@ test('creates, edits and deletes an exam with a subject', async ({ page }) => {
   await edit.getByLabel('Exam date').fill('2024-06-13');
   await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(upcoming(page).getByRole('listitem')).toHaveText(
-    /Final \(moved\).*1 day left.*Maths/,
+    /Final \(moved\).*Maths.*1 day left/,
   );
 
   await page.getByRole('button', { name: 'Delete exam Final (moved)' }).click();
@@ -141,7 +141,7 @@ test('focus returns to the opener after a form and to a message after deleting',
   const add = page.getByRole('button', { name: 'Add exam' });
   await add.click();
   await expect(page.getByLabel('Exam name')).toBeFocused();
-  await page.getByRole('button', { name: 'Cancel' }).last().click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(add).toBeFocused();
 
   const edit = page.getByRole('button', { name: 'Edit exam Botany' });
@@ -173,7 +173,7 @@ test('closing the form leads back to an exam far down the list', async ({ page }
   for (const close of ['Save changes', 'Cancel']) {
     await edit.click();
     await expect(page.getByLabel('Exam name')).toBeInViewport();
-    await page.getByRole('button', { name: close }).last().click();
+    await page.getByRole('button', { name: close }).click();
     await expect(edit).toBeFocused();
     await expect(edit).toBeInViewport();
   }
@@ -209,6 +209,6 @@ test.describe('in a browser with another calendar', () => {
     await page.reload();
     await expect(upcoming(page)).toContainText('Wed, Jun 26, 2024');
     await page.goto('/');
-    await expect(page.getByText('Wed, Jun 26, 2024, in 14 days')).toBeVisible();
+    await expect(page.getByText(/The exam is on Wed, Jun 26, 2024\./)).toBeVisible();
   });
 });

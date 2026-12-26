@@ -1,94 +1,78 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
+import { CARD } from '@/components/ui/Card';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { LoadingSkeleton } from '@/components/ui/Skeleton';
+import { buttonClass } from '@/components/ui/buttonStyles';
+import { useFragment } from '@/hooks/useFragment';
 import { useSubjectDetail } from './hooks/useSubjectDetail';
-import { SubjectDetail } from './SubjectDetail';
-
-function subscribeToHash(onChange: () => void) {
-  window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
-}
+import { SUBJECT_HEADING_ID, SubjectDetail } from './SubjectDetail';
+import { TOPIC_HEADING_ID } from './TopicPanel';
+import { parseFragment } from './topicAddress';
 
 /**
- * Reads the subject id from the fragment (`/subjects/detail#<id>`). Browsers never send
- * the fragment, so the id stays on this device, and one static page serves every
- * subject, also offline.
+ * Reads the subject, and the open topic if any, from the fragment
+ * (`/subjects/detail#<subject>/<topic>`). One static page therefore serves every
+ * subject, also offline, and no id leaves this device.
  */
 export function SubjectDetailView() {
-  // Subscribed, because Next may update the address only after the first render.
-  const hash = useSyncExternalStore(
-    subscribeToHash,
-    () => window.location.hash,
-    () => null,
-  );
-  if (hash === null) return <SubjectDetailLoading />;
-  const id = hash.slice(1);
+  const fragment = useFragment();
+  const shownId = useRef<string | null>(null);
+  if (fragment === null) return <LoadingSkeleton label="Loading subject" />;
+  const { subjectId, topicId } = parseFragment(fragment);
   // Another id is another subject: remount so no form state carries over.
-  return <SubjectById key={id} id={id} />;
+  return (
+    <SubjectById key={subjectId} id={subjectId} topicId={topicId} shownId={shownId} />
+  );
 }
 
-function SubjectById({ id }: { id: string }) {
-  const detail = useSubjectDetail(id);
+function SubjectById({
+  id,
+  topicId,
+  shownId,
+}: {
+  id: string;
+  topicId: string | null;
+  /** The subject this page showed last. */
+  shownId: MutableRefObject<string | null>;
+}) {
+  const { data, error, retry, actions } = useSubjectDetail(id);
 
-  if (detail.error) {
+  // The link that switched subjects is gone, so focus continues at the new heading.
+  const loaded = data !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    if (shownId.current !== null && shownId.current !== id) {
+      const heading =
+        document.getElementById(TOPIC_HEADING_ID) ??
+        document.getElementById(SUBJECT_HEADING_ID);
+      heading?.focus();
+    }
+    shownId.current = id;
+  }, [loaded, id, shownId]);
+
+  if (error) return <ErrorState message={error} onRetry={retry} />;
+  if (!data) return <LoadingSkeleton label="Loading subject" />;
+  if (!data.detail) {
     return (
-      <div
-        role="alert"
-        className="flex items-center gap-2 rounded-lg border border-danger bg-danger-surface p-4 text-sm text-danger"
-      >
-        <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        {detail.error}
-        <button
-          type="button"
-          onClick={() => void detail.reload()}
-          className="ml-auto rounded text-xs underline focus:outline-none focus:ring-2 focus:ring-danger"
+      <div className={`px-6 py-12 text-center ${CARD}`}>
+        <h1
+          id={SUBJECT_HEADING_ID}
+          tabIndex={-1}
+          className="text-lg font-semibold text-foreground focus:outline-none"
         >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (detail.subject === undefined) return <SubjectDetailLoading />;
-
-  if (detail.subject === null) {
-    return (
-      <div className="rounded-xl border border-dashed border-border p-10 text-center">
-        <h1 className="text-lg font-semibold text-foreground">Subject not found</h1>
+          Subject not found
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           It may have been deleted, or the link belongs to another device.
         </p>
-        <Link
-          href="/subjects"
-          className="mt-4 inline-flex items-center gap-1.5 rounded text-sm text-primary underline focus:outline-none focus:ring-2 focus:ring-primary"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          All subjects
+        <Link href="/" className={`mt-5 ${buttonClass('secondary')}`}>
+          Go to all topics
         </Link>
       </div>
     );
   }
-
-  return (
-    <SubjectDetail
-      subject={detail.subject}
-      topics={detail.topics}
-      onUpdateSubject={detail.updateSubject}
-      onAddTopic={detail.addTopic}
-      onUpdateTopic={detail.updateTopic}
-      onDeleteTopic={detail.removeTopic}
-      onToggleCheckpoint={detail.toggle}
-    />
-  );
-}
-
-function SubjectDetailLoading() {
-  return (
-    <div className="flex items-center justify-center py-12 text-muted-foreground">
-      <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden="true" />
-      Loading subject…
-    </div>
-  );
+  return <SubjectDetail data={data.detail} topicId={topicId} actions={actions} />;
 }

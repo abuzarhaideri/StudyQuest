@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { getDb, updatePreferences } from '@/lib/db';
-import type { ThemePreference } from '@/lib/db/schema';
+import { DEFAULT_PREFERENCES, type ThemePreference } from '@/lib/db/schema';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useSavedChoice } from '@/hooks/useSavedChoice';
 import {
@@ -44,7 +44,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     () => false,
   );
 
-  const theme = chosen ?? 'system';
+  const theme = chosen ?? DEFAULT_PREFERENCES.theme;
   const resolvedTheme = resolveTheme(theme, systemDark);
   const takenOver = useRef(false);
 

@@ -5,22 +5,34 @@
  * session once the countdown ends (Requirements 5.1-5.8, 3.9, 11.3).
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Loader2, Timer } from 'lucide-react';
-import { TIMER_PRESETS, type TimerPreset } from '@studyquest/shared';
+import { AlertTriangle, CheckCircle2, Loader2, Pause, Play } from 'lucide-react';
+import {
+  QUALIFYING_MINUTES,
+  TIMER_PRESETS,
+  isQualifyingDay,
+  type TimerPreset,
+} from '@studyquest/shared';
+import { CARD, Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { FIELD_LABEL, RADIO_FOCUS } from '@/components/ui/fieldStyles';
+import { TEXT_LINK, buttonClass } from '@/components/ui/buttonStyles';
+import { useFragment } from '@/hooks/useFragment';
+import { formatDays, formatMinutes } from '@/lib/calculations/format';
 import { getDb } from '@/lib/db/db';
 import { getPreferences } from '@/lib/db/preferences';
 import { DEFAULT_PREFERENCES } from '@/lib/db/schema';
 import type { TimerRun } from '@/lib/db/timerState';
 import { useSubjectsAndTopics } from '../study/hooks/useSubjectsAndTopics';
-import { SubjectTopicFields } from '../study/SubjectTopicFields';
+import { parseFragment, type TopicAddress } from '../subjects/topicAddress';
+import { DayLine } from './DayLine';
 import { useTimer, type TimerPhase, type UseTimerResult } from './hooks/useTimer';
+import { StudyTarget } from './StudyTarget';
+import { useToday, type Today } from './useToday';
 
-const PRIMARY_BUTTON =
-  'rounded-xl bg-primary px-8 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background transition-opacity';
-const SECONDARY_BUTTON =
-  'rounded-xl border border-border px-6 py-3 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary transition-colors';
+const PRIMARY_BUTTON = buttonClass('primary', 'large');
+const SECONDARY_BUTTON = buttonClass('secondary', 'large');
 
 /** Milliseconds as MM:SS, rounded up so 00:00 only shows when time is up. */
 function formatMmSs(ms: number): string {
@@ -81,12 +93,37 @@ function useCountdownTitle(countdown: string | null): void {
   );
 }
 
+/** Hides the navigation while a run is on the page, so that nothing else asks for attention. */
+function useFullScreen(active: boolean): void {
+  useLayoutEffect(() => {
+    if (!active) return;
+    const { dataset } = document.documentElement;
+    dataset.fullscreen = '';
+    return () => {
+      delete dataset.fullscreen;
+    };
+  }, [active]);
+}
+
+function headline(today: Today | null): string {
+  if (!today) return 'Focus timer';
+  const { minutes, streak } = today;
+  if (isQualifyingDay(minutes))
+    return `Goal reached with ${formatMinutes(minutes)} today`;
+  const left = formatMinutes(QUALIFYING_MINUTES - minutes);
+  if (streak === 0) return `${left} left today to start a streak`;
+  return `${left} left today to keep your ${formatDays(streak).replace(/ days?$/, '-day')} streak`;
+}
+
 export function TimerView() {
   const timer = useTimer();
   const { phase, run, remainingMs } = timer;
   const links = useSubjectsAndTopics();
 
+  const today = useToday();
+
   const active = phase === 'running' || phase === 'paused';
+  useFullScreen(active);
   const time = formatMmSs(remainingMs);
   useCountdownTitle(
     active ? `${time}${phase === 'paused' ? ' (paused)' : ''} — StudyQuest` : null,
@@ -108,9 +145,16 @@ export function TimerView() {
       ref={sectionRef}
       tabIndex={-1}
       aria-label="Focus timer"
-      className="mx-auto max-w-xl focus:outline-none"
+      className="focus:outline-none"
     >
-      <h1 className="text-center text-2xl font-bold text-foreground">Focus Timer</h1>
+      {phase === 'idle' ? (
+        <PageHeader
+          title={headline(today)}
+          description="Choose how long and what. Everything else disappears while the timer runs."
+        />
+      ) : (
+        <h1 className="sr-only">Focus timer</h1>
+      )}
       <p role="status" className="sr-only">
         {announcement(phase, run)}
       </p>
@@ -138,37 +182,10 @@ export function TimerView() {
         </Outcome>
       )}
 
-      {phase === 'idle' && <TimerSetup timer={timer} links={links} />}
+      {phase === 'idle' && <TimerSetup timer={timer} links={links} today={today} />}
 
       {active && run && (
-        <div className="flex flex-col items-center gap-6 py-8">
-          <CountdownRing
-            time={time}
-            fraction={remainingMs / (run.presetMin * 60_000)}
-            paused={phase === 'paused'}
-            presetMin={run.presetMin}
-          />
-          <LinkedTo run={run} links={links} />
-          <ErrorText message={timer.error} />
-          <div className="flex flex-wrap justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => void (phase === 'paused' ? timer.resume() : timer.pause())}
-              className={PRIMARY_BUTTON}
-              aria-label={phase === 'paused' ? 'Resume timer' : 'Pause timer'}
-            >
-              {phase === 'paused' ? 'Resume' : 'Pause'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void timer.reset()}
-              className={SECONDARY_BUTTON}
-              aria-label="Reset timer"
-            >
-              Reset
-            </button>
-          </div>
-        </div>
+        <Running timer={timer} run={run} time={time} name={linkedNames(run, links)} />
       )}
 
       {phase === 'saving' && (
@@ -180,7 +197,7 @@ export function TimerView() {
 
       {phase === 'overlap' && run && (
         <Outcome
-          icon={<AlertTriangle className="h-10 w-10 text-primary" />}
+          icon={<AlertTriangle className="h-10 w-10 text-accent" />}
           title="Keep this session?"
         >
           <div className="w-full max-w-full space-y-3 text-sm text-muted-foreground">
@@ -249,13 +266,17 @@ export function TimerView() {
 
       {phase === 'completed' && run && (
         <Outcome
-          icon={<CheckCircle2 className="h-10 w-10 text-primary" />}
-          title="Session Complete!"
+          icon={<CheckCircle2 className="h-10 w-10 text-accent" />}
+          title="Session complete"
         >
           <p className="text-muted-foreground">
             Great work. Your {run.presetMin}-minute study session has been saved.
           </p>
-          <LinkedTo run={run} links={links} />
+          {linkedNames(run, links).length > 0 && (
+            <p className="max-w-full font-medium [overflow-wrap:anywhere]">
+              {linkedNames(run, links).join(', ')}
+            </p>
+          )}
           <ErrorText message={timer.error} />
           <div className="flex flex-wrap justify-center gap-3">
             <button
@@ -263,7 +284,7 @@ export function TimerView() {
               onClick={() => void timer.dismiss()}
               className={PRIMARY_BUTTON}
             >
-              Start New
+              Start another
             </button>
             <Link href="/sessions" className={SECONDARY_BUTTON}>
               View sessions
@@ -278,11 +299,20 @@ export function TimerView() {
 type Links = ReturnType<typeof useSubjectsAndTopics>;
 
 /** Preset, subject and topic selection before a run. */
-function TimerSetup({ timer, links }: { timer: UseTimerResult; links: Links }) {
+function TimerSetup({
+  timer,
+  links,
+  today,
+}: {
+  timer: UseTimerResult;
+  links: Links;
+  today: Today | null;
+}) {
   const [defaultPreset, setDefaultPreset] = useState<TimerPreset | null>(null);
   const [chosenPreset, setChosenPreset] = useState<TimerPreset | null>(null);
-  const [subjectId, setSubjectId] = useState('');
-  const [topicId, setTopicId] = useState('');
+  /** Undefined until something is chosen here; the address may already name a topic. */
+  const [chosenTarget, setChosenTarget] = useState<TopicAddress | null | undefined>();
+  const fragment = useFragment();
 
   useEffect(() => {
     let cancelled = false;
@@ -301,6 +331,10 @@ function TimerSetup({ timer, links }: { timer: UseTimerResult; links: Links }) {
   // Nothing is preselected until the preference is known, so a quick click on
   // Start cannot run a different duration than the one about to be shown.
   const preset = chosenPreset ?? defaultPreset;
+  const target =
+    chosenTarget === undefined
+      ? existing(parseFragment(fragment ?? ''), links)
+      : chosenTarget;
 
   return (
     <form
@@ -309,167 +343,202 @@ function TimerSetup({ timer, links }: { timer: UseTimerResult; links: Links }) {
         if (preset === null) return;
         void timer.start({
           preset,
-          subjectId: subjectId || null,
-          topicId: topicId || null,
+          subjectId: target?.subjectId ?? null,
+          topicId: target?.topicId ?? null,
         });
       }}
-      className="space-y-6 py-6"
+      className="mt-6 space-y-5"
     >
-      <div className="text-center">
-        <Timer className="mx-auto mb-2 h-12 w-12 text-primary" aria-hidden="true" />
-        <p className="text-sm text-muted-foreground">
-          Choose a duration to start a focused study session.
-        </p>
+      <div
+        className={`grid grid-cols-[minmax(0,1fr)] items-center gap-x-12 gap-y-5 p-5 sm:p-8 md:grid-cols-[auto_minmax(0,1fr)] ${CARD}`}
+      >
+        <TimerFace minutes={preset} />
+        <div className="w-full space-y-5">
+          <fieldset>
+            <legend className={FIELD_LABEL}>Duration in minutes</legend>
+            <div className="flex gap-1 rounded-lg bg-muted p-1">
+              {TIMER_PRESETS.map((option) => (
+                <label
+                  key={option}
+                  className={`flex h-11 flex-1 cursor-pointer items-center justify-center rounded-md tabular-nums text-muted-foreground transition-colors hover:text-foreground has-[:checked]:bg-card has-[:checked]:font-semibold has-[:checked]:text-foreground forced-colors:has-[:checked]:border-2 ${RADIO_FOCUS}`}
+                >
+                  <input
+                    type="radio"
+                    name="preset"
+                    value={option}
+                    checked={option === preset}
+                    onChange={() => setChosenPreset(option)}
+                    aria-label={`${option} minutes${option === defaultPreset ? ', default' : ''}`}
+                    className="sr-only"
+                  />
+                  <span aria-hidden="true">{option}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {links.error ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <ErrorText message={links.error} />
+              <button
+                type="button"
+                onClick={() => void links.reload()}
+                className={TEXT_LINK}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <StudyTarget
+              subjects={links.subjects}
+              topics={links.topics}
+              value={target}
+              onChange={setChosenTarget}
+            />
+          )}
+          <button
+            type="submit"
+            disabled={preset === null}
+            aria-label={preset === null ? 'Start timer' : `Start ${preset}-minute timer`}
+            className={`${PRIMARY_BUTTON} w-full`}
+          >
+            <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+            Start
+          </button>
+          <ErrorText message={timer.error} />
+        </div>
       </div>
 
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium text-foreground">Duration</legend>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {TIMER_PRESETS.map((option) => {
-            const checked = option === preset;
-            return (
-              <label
-                key={option}
-                className={[
-                  'cursor-pointer rounded-xl border-2 bg-card px-4 py-5 text-center shadow-sm transition-colors',
-                  'hover:border-primary focus-within:ring-2 focus-within:ring-primary',
-                  checked ? 'border-primary' : 'border-border',
-                ].join(' ')}
-              >
-                <input
-                  type="radio"
-                  name="preset"
-                  value={option}
-                  checked={checked}
-                  onChange={() => setChosenPreset(option)}
-                  aria-label={`${option} minutes${option === defaultPreset ? ', default' : ''}`}
-                  className="sr-only"
-                />
-                <span
-                  aria-hidden="true"
-                  className={`block text-2xl font-bold ${checked ? 'text-primary' : 'text-foreground'}`}
-                >
-                  {option}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="mt-0.5 block text-xs text-muted-foreground"
-                >
-                  {option === defaultPreset ? 'min · default' : 'min'}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-
-      {links.error ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <ErrorText message={links.error} />
-          <button
-            type="button"
-            onClick={() => void links.reload()}
-            className="rounded underline focus:outline-none focus:ring-2 focus:ring-primary"
-          >
-            Retry
-          </button>
-        </div>
-      ) : (
-        <SubjectTopicFields
-          idPrefix="timer"
-          subjects={links.subjects}
-          topics={links.topics}
-          subjectId={subjectId}
-          topicId={topicId}
-          onChange={(nextSubject, nextTopic) => {
-            setSubjectId(nextSubject);
-            setTopicId(nextTopic);
-          }}
-        />
-      )}
-
-      <ErrorText message={timer.error} />
-
-      <button
-        type="submit"
-        disabled={preset === null}
-        aria-label={preset === null ? 'Start timer' : `Start ${preset}-minute timer`}
-        className={`${PRIMARY_BUTTON} w-full disabled:opacity-60`}
+      <Card
+        id="day"
+        title="Today"
+        actions={
+          today && (
+            <span className="text-sm text-muted-foreground">
+              {formatMinutes(today.minutes)} of {formatMinutes(QUALIFYING_MINUTES)}
+            </span>
+          )
+        }
       >
-        Start
-      </button>
+        {/* Reserves its height, so that the page does not jump. */}
+        <div className="min-h-[6.25rem] pt-1">{today && <DayLine today={today} />}</div>
+      </Card>
     </form>
   );
 }
 
-const RADIUS = 88;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-
-function CountdownRing({
-  time,
-  fraction,
-  paused,
-  presetMin,
-}: {
-  time: string;
-  fraction: number;
-  paused: boolean;
-  presetMin: number;
-}) {
+/** What the countdown is going to start from; on phones without the ring, so that Start is in view. */
+function TimerFace({ minutes }: { minutes: TimerPreset | null }) {
   return (
-    <div className="relative flex items-center justify-center">
-      <svg width="200" height="200" aria-hidden="true">
-        <circle
-          cx="100"
-          cy="100"
-          r={RADIUS}
-          fill="none"
-          stroke="var(--color-muted)"
-          strokeWidth="8"
-        />
-        <circle
-          cx="100"
-          cy="100"
-          r={RADIUS}
-          fill="none"
-          stroke="var(--color-primary)"
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={CIRCUMFERENCE}
-          strokeDashoffset={(1 - Math.min(1, fraction)) * CIRCUMFERENCE}
-          transform="rotate(-90 100 100)"
-          className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none"
-        />
-      </svg>
-      <div className="absolute flex flex-col items-center">
-        {/* role="timer" is silent by default, unlike aria-live="polite". */}
-        <span
-          role="timer"
-          aria-label="Time remaining"
-          className="font-mono text-5xl font-bold tabular-nums text-foreground"
-        >
-          {time}
-        </span>
-        <span className="mt-1 text-sm text-muted-foreground">
-          {paused ? 'Paused' : `${presetMin} min`}
-        </span>
-      </div>
+    <div
+      aria-hidden="true"
+      className="mx-auto flex flex-col items-center justify-center border-highlight md:h-52 md:w-52 md:rounded-full md:border-[10px] lg:h-60 lg:w-60"
+    >
+      <span className="text-5xl font-medium tabular-nums tracking-tight lg:text-[3.5rem]">
+        {minutes === null ? '' : `${minutes}:00`}
+      </span>
     </div>
   );
 }
 
-/** Subject and topic the run is linked to, if any. */
-function LinkedTo({ run, links }: { run: TimerRun; links: Links }) {
-  const names = [
+/** The address without what does not exist, for example a topic deleted meanwhile. */
+function existing(
+  { subjectId, topicId }: TopicAddress,
+  { subjects, topics }: Links,
+): TopicAddress | null {
+  if (!subjects.some(({ id }) => id === subjectId)) return null;
+  const known = topics.some(
+    (topic) => topic.id === topicId && topic.subjectId === subjectId,
+  );
+  return { subjectId, topicId: known ? topicId : null };
+}
+
+/** The session and nothing else. */
+function Running({
+  timer,
+  run,
+  time,
+  name,
+}: {
+  timer: UseTimerResult;
+  run: TimerRun;
+  time: string;
+  name: string[];
+}) {
+  const paused = timer.phase === 'paused';
+  const donePercent = Math.min(
+    100,
+    Math.max(0, 100 - (timer.remainingMs / (run.presetMin * 60_000)) * 100),
+  );
+  const [subject, topic] = name;
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-8 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(1.5rem+env(safe-area-inset-top))] lg:gap-10">
+      <div className="max-w-full text-center">
+        <p className="text-lg font-semibold [overflow-wrap:anywhere]">
+          {topic ?? subject ?? 'Focus'}
+        </p>
+        <p className="mt-1 text-muted-foreground [overflow-wrap:anywhere]">
+          {paused ? 'Paused' : topic ? subject : `${run.presetMin} minutes`}
+        </p>
+      </div>
+      {/* role="timer" is silent by default, unlike aria-live="polite". */}
+      <span
+        role="timer"
+        aria-label="Time remaining"
+        className={`text-[clamp(5.25rem,17vw,13.5rem)] font-medium leading-none tracking-[-0.045em] tabular-nums ${
+          paused ? 'text-muted-foreground' : ''
+        }`}
+      >
+        {time}
+      </span>
+      <div
+        aria-hidden="true"
+        className="h-1 w-full max-w-[24rem] overflow-hidden rounded-full bg-muted forced-color-adjust-none"
+      >
+        <div
+          className="h-full rounded-full bg-primary"
+          style={{ width: `${donePercent}%` }}
+        />
+      </div>
+      <ErrorText message={timer.error} />
+      <div className="flex flex-col items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void (paused ? timer.resume() : timer.pause())}
+          className={`${PRIMARY_BUTTON} min-w-40`}
+          aria-label={paused ? 'Resume timer' : 'Pause timer'}
+        >
+          {paused ? (
+            <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+          ) : (
+            <Pause className="h-5 w-5 fill-current" aria-hidden="true" />
+          )}
+          {paused ? 'Resume' : 'Pause'}
+        </button>
+        <button
+          type="button"
+          onClick={() => void timer.reset()}
+          className={buttonClass('quiet')}
+          aria-label="Cancel timer"
+        >
+          Cancel
+        </button>
+      </div>
+      <Link
+        href="/"
+        className={`${TEXT_LINK} py-3 text-sm !text-muted-foreground hover:!text-accent`}
+      >
+        {paused ? 'Back to Home' : 'Back to Home, the timer keeps running'}
+      </Link>
+    </div>
+  );
+}
+
+/** Subject and topic the run is linked to, as far as there are any. */
+function linkedNames(run: TimerRun, links: Links): string[] {
+  return [
     links.subjects.find((s) => s.id === run.subjectId)?.name ?? run.subjectNameSnapshot,
     links.topics.find((t) => t.id === run.topicId)?.name ?? run.topicNameSnapshot,
-  ].filter(Boolean);
-  if (names.length === 0) return null;
-  return (
-    <p className="max-w-full break-words text-center text-sm font-medium text-foreground">
-      {names.join(' · ')}
-    </p>
-  );
+  ].filter((name): name is string => Boolean(name));
 }
 
 function ErrorText({ message }: { message: string | null }) {
@@ -491,9 +560,11 @@ function Outcome({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-6 py-10 text-center">
+    <div
+      className={`mx-auto flex max-w-xl flex-col items-center gap-6 px-6 py-12 text-center ${CARD}`}
+    >
       <span aria-hidden="true">{icon}</span>
-      <h2 className="text-xl font-bold text-foreground">{title}</h2>
+      <h2 className="text-lg font-semibold">{title}</h2>
       {children}
     </div>
   );

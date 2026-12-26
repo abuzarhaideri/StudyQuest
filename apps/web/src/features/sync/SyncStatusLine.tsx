@@ -70,7 +70,7 @@ export function SyncStatusLine() {
           <button
             type="button"
             onClick={retryNow}
-            className="rounded font-medium text-primary underline focus:outline-none focus:ring-2 focus:ring-primary"
+            className="rounded font-medium text-foreground underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Try now
           </button>

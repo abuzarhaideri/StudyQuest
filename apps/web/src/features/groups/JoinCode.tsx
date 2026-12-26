@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Copy, RefreshCw } from 'lucide-react';
+import { Card } from '@/components/ui/Card';
 import { buttonClass } from '@/components/ui/buttonStyles';
 
 /** The owner's view of the join code (10.1). */
@@ -21,42 +22,38 @@ export function JoinCode({ code, onRotate }: { code: string; onRotate: () => voi
   }
 
   return (
-    <section
-      aria-labelledby="join-code-heading"
-      className="space-y-3 rounded-xl border border-border bg-card p-5 shadow-sm"
+    <Card
+      id="join-code"
+      title="Join code"
+      description="Anyone with this code can join the group. Make a new one to stop an old code from working."
     >
-      <h2 id="join-code-heading" className="text-base font-semibold">
-        Join code
-      </h2>
-      <p className="select-all break-all font-mono text-2xl font-semibold tracking-widest text-foreground">
-        {code}
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Anyone with this code can join the group. Make a new one to stop an old code from
-        working.
-      </p>
-      <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={() => void copy()}
-          className={buttonClass('secondary')}
-        >
-          {copied === 'yes' ? (
-            <Check className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <Copy className="h-4 w-4" aria-hidden="true" />
-          )}
-          Copy code
-        </button>
-        <button type="button" onClick={onRotate} className={buttonClass('secondary')}>
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          New code
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p className="select-all break-all font-mono text-2xl font-semibold tracking-widest">
+          {code}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void copy()}
+            className={buttonClass('secondary')}
+          >
+            {copied === 'yes' ? (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden="true" />
+            )}
+            Copy code
+          </button>
+          <button type="button" onClick={onRotate} className={buttonClass('secondary')}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            New code
+          </button>
+        </div>
       </div>
-      <p role="status" className="text-sm empty:!mt-0 text-muted-foreground">
+      <p role="status" className="mt-3 text-sm text-muted-foreground empty:mt-0">
         {copied === 'yes' && 'Code copied.'}
         {copied === 'failed' && 'It could not be copied. Select the code and copy it.'}
       </p>
-    </section>
+    </Card>
   );
 }

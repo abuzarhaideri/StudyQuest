@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { minutesPerDay } from '@/lib/calculations/dailyTotals';
 import { getDb } from '@/lib/db/db';
 import { userMessage } from '@/lib/db/errors';
 import {
@@ -18,6 +19,11 @@ import { watchTimerState } from '@/lib/db/timerState';
 export interface UseSessionsState {
   /** Sessions matching the query, most recent first. */
   sessions: StudySession[];
+  /**
+   * Study time per day of all sessions, or of the chosen subject: what the rest of
+   * the app shows for the day, whatever the dates of the query.
+   */
+  minutesOfDay: ReadonlyMap<string, number>;
   /** True until the first load finishes; later reloads keep the list visible. */
   loading: boolean;
   error: string | null;
@@ -31,6 +37,9 @@ export interface UseSessionsState {
 export function useSessions(query: SessionQuery = {}): UseSessionsState {
   const { fromDay, toDay, subjectId } = query;
   const [sessions, setSessions] = useState<StudySession[]>([]);
+  const [minutesOfDay, setMinutesOfDay] = useState<ReadonlyMap<string, number>>(
+    new Map(),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latestLoad = useRef(0);
@@ -38,10 +47,14 @@ export function useSessions(query: SessionQuery = {}): UseSessionsState {
   const reload = useCallback(async () => {
     const load = ++latestLoad.current;
     try {
-      const found = await sessionsByRange(getDb(), { fromDay, toDay, subjectId });
+      const [found, all] = await Promise.all([
+        sessionsByRange(getDb(), { fromDay, toDay, subjectId }),
+        sessionsByRange(getDb(), {}),
+      ]);
       // A slower, older query must not overwrite the current filter's result.
       if (load !== latestLoad.current) return;
       setSessions(found.reverse());
+      setMinutesOfDay(minutesPerDay(all, subjectId));
       setError(null);
     } catch (err) {
       if (load !== latestLoad.current) return;
@@ -94,5 +107,5 @@ export function useSessions(query: SessionQuery = {}): UseSessionsState {
     [reload],
   );
 
-  return { sessions, loading, error, add, update, remove, reload };
+  return { sessions, minutesOfDay, loading, error, add, update, remove, reload };
 }

@@ -5,7 +5,7 @@
  */
 
 import { addDays, localDayOf } from '@studyquest/shared';
-import { formatDay, formatTime } from '../../lib/calculations/format';
+import { formatDay, formatMinutes, formatTime } from '../../lib/calculations/format';
 import { EARLIEST_DAY } from '../../lib/db/dayKey';
 import type { StudySession } from '../../lib/db/schema';
 
@@ -96,11 +96,9 @@ export function resolveSessionTimes(
   return { times: { startMs, durationMin: (endMs - startMs) / MINUTE_MS, endsNextDay } };
 }
 
+/** Length of one session, which is not always in whole minutes. */
 export function formatDuration(minutes: number): string {
-  const total = Math.round(minutes);
-  if (total < 60) return `${total} min`;
-  const rest = total % 60;
-  return rest > 0 ? `${Math.floor(total / 60)}h ${rest}m` : `${total / 60}h`;
+  return formatMinutes(Math.round(minutes));
 }
 
 /** Names a session by its start, for example 'Mon, Jan 15, 2024, 10:00 AM'. */

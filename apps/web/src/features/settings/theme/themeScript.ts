@@ -1,9 +1,9 @@
-import { DB_NAME, type ThemePreference } from '@/lib/db/schema';
+import { DB_NAME, DEFAULT_PREFERENCES, type ThemePreference } from '@/lib/db/schema';
 
 export const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /** Browser UI colors; equal to --color-background in globals.css. */
-export const THEME_COLORS = { light: '#f8fafc', dark: '#0b1120' } as const;
+export const THEME_COLORS = { light: '#fbfbfc', dark: '#08090a' } as const;
 
 export type ResolvedTheme = keyof typeof THEME_COLORS;
 
@@ -23,7 +23,7 @@ export function applyResolvedTheme(resolved: ResolvedTheme): void {
 }
 
 /**
- * Runs inline before first paint. The preference is only in IndexedDB, which is
+ * Runs inline before first paint, starting from the default theme. The preference is only in IndexedDB, which is
  * asynchronous, so the page stays hidden until the read finishes or 150 ms pass;
  * browsers keep showing the previous page meanwhile. Opening without a version and
  * aborting any upgrade keeps this from creating a database Dexie has not set up.
@@ -33,7 +33,7 @@ var d=document.documentElement,q=matchMedia(${JSON.stringify(DARK_QUERY)}),c=${J
 var m=document.createElement('meta');m.id=${JSON.stringify(THEME_COLOR_META_ID)};m.name='theme-color';document.head.appendChild(m);
 function apply(t){var k=t==='dark'||(t!=='light'&&q.matches)?'dark':'light';d.classList.toggle('dark',k==='dark');m.content=c[k]}
 function show(){d.style.visibility=''}
-apply('system');
+apply(${JSON.stringify(DEFAULT_PREFERENCES.theme)});
 try{
 var r=indexedDB.open(${JSON.stringify(DB_NAME)});
 d.style.visibility='hidden';setTimeout(show,150);

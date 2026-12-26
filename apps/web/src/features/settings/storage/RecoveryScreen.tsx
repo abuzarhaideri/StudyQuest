@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { DatabaseZap, Download, RefreshCw } from 'lucide-react';
 import { getDb } from '@/lib/db';
 import { resetDatabase, type StorageIssue } from '@/lib/db/storageMonitor';
+import { CARD } from '@/components/ui/Card';
 import { BusyButton } from '@/components/ui/BusyButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { buttonClass } from '@/components/ui/buttonStyles';
@@ -93,11 +94,11 @@ export function RecoveryScreen({ issue, onRetry, onRecovered }: RecoveryScreenPr
   return (
     <section
       aria-labelledby="recovery-title"
-      className="mx-auto max-w-xl rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8"
+      className={`mx-auto max-w-xl p-6 sm:p-8 ${CARD}`}
     >
       <DatabaseZap className="mb-4 h-10 w-10 text-danger" aria-hidden="true" />
       <div role="alert">
-        <h1 id="recovery-title" className="text-xl font-bold text-foreground">
+        <h1 id="recovery-title" className="text-lg font-semibold text-foreground">
           {title}
         </h1>
       </div>
@@ -107,7 +108,7 @@ export function RecoveryScreen({ issue, onRetry, onRecovered }: RecoveryScreenPr
         ))}
       </ul>
 
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-6 flex flex-wrap gap-2">
         <BusyButton busy={busy} onClick={() => void retry()}>
           <RefreshCw className="h-4 w-4" aria-hidden="true" />
           Try again
@@ -122,7 +123,7 @@ export function RecoveryScreen({ issue, onRetry, onRecovered }: RecoveryScreenPr
               type="button"
               onClick={() => setConfirmingReset(true)}
               disabled={busy}
-              className={buttonClass('danger')}
+              className={buttonClass('warning')}
             >
               Reset local storage
             </button>

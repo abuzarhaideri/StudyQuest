@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, Trophy, Users } from 'lucide-react';
+import { Flame, Search, Trophy, UserMinus } from 'lucide-react';
 import {
   FriendRequest,
   type Account,
@@ -12,26 +12,33 @@ import {
 import { cloudApi } from '@/lib/api';
 import { useCloudAction } from '@/lib/api/useCloudAction';
 import { useCloudQuery } from '@/lib/api/useCloudQuery';
-import { buttonClass } from '@/components/ui/buttonStyles';
+import { ICON_BUTTON_DANGER, buttonClass } from '@/components/ui/buttonStyles';
+import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BusyButton } from '@/components/ui/BusyButton';
 import { CloudData } from '@/features/authentication/CloudData';
 import { CloudGate } from '@/features/authentication/CloudGate';
 import { Notice } from '@/components/ui/Notice';
 import { FormError, TextField } from '@/features/authentication/TextField';
 import { useCloudForm } from '@/features/authentication/useCloudForm';
+import { formatDay, formatMinutes } from '@/lib/calculations/format';
+import { rankFriends } from '@/lib/calculations/friends';
 import { UserRow } from './UserRow';
 
 export function FriendsView() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Friends</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Friends see your display name, username, XP and streak, nothing else.
-        </p>
-      </div>
+      <PageHeader
+        title="Friends"
+        description="Friends see your display name, username, XP, streak and hours this month, nothing else."
+        actions={
+          <Link href="/leaderboard" className={buttonClass('secondary')}>
+            <Trophy className="h-4 w-4" aria-hidden="true" />
+            Open the leaderboard
+          </Link>
+        }
+      />
       <CloudGate purpose="add friends">
         {(account) => <Friends account={account} />}
       </CloudGate>
@@ -51,10 +58,21 @@ async function loadFriendData(): Promise<FriendData> {
   return { friends, ...requests };
 }
 
-const LIST = 'divide-y divide-border rounded-xl border border-border bg-card shadow-sm';
+const LIST = 'divide-y divide-border';
 
 function Friends({ account }: { account: Account }) {
   const query = useCloudQuery(loadFriendData);
+  // On its own, because the page is useful without the hours.
+  const { data: board, ...hours } = useCloudQuery(cloudApi.friendsLeaderboard);
+  const hoursFailed = board === null && hours.error !== null;
+  const list = useRef<HTMLUListElement>(null);
+  const retried = useRef(false);
+  useEffect(() => {
+    if (hoursFailed || !retried.current) return;
+    retried.current = false;
+    // The button that had the focus is gone.
+    if (document.activeElement === document.body) list.current?.focus();
+  }, [hoursFailed]);
   const action = useCloudAction();
   const [notice, setNotice] = useState<string | null>(null);
   const [removing, setRemoving] = useState<PublicUser | null>(null);
@@ -65,6 +83,7 @@ function Friends({ account }: { account: Account }) {
     const succeeded = await action.run(task);
     // After a failure too: the other user may have acted first.
     await reload();
+    void hours.reload();
     if (succeeded) setNotice(done);
     return succeeded;
   }
@@ -80,7 +99,140 @@ function Friends({ account }: { account: Account }) {
   return (
     <CloudData query={query} loadingLabel="Loading your friends">
       {(data) => (
-        <div className="space-y-6">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <Notice message={notice} />
+            {!removing && <FormError message={action.error} />}
+
+            {data.incoming.length > 0 && (
+              <Card id="incoming" title="Requests for you" flush>
+                <ul className={LIST}>
+                  {data.incoming.map((user) => (
+                    <UserRow key={user.username} user={user}>
+                      <BusyButton
+                        busy={action.busy}
+                        onClick={() => void accept(user)}
+                        aria-label={`Accept @${user.username}`}
+                      >
+                        Accept
+                      </BusyButton>
+                      <BusyButton
+                        variant="secondary"
+                        busy={action.busy}
+                        onClick={() =>
+                          void removeRequest(
+                            user,
+                            `Request from @${user.username} declined.`,
+                          )
+                        }
+                        aria-label={`Decline @${user.username}`}
+                      >
+                        Decline
+                      </BusyButton>
+                    </UserRow>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
+            {data.outgoing.length > 0 && (
+              <Card id="outgoing" title="Waiting for an answer" flush>
+                <ul className={LIST}>
+                  {data.outgoing.map((user) => (
+                    <UserRow key={user.username} user={user}>
+                      <BusyButton
+                        variant="secondary"
+                        busy={action.busy}
+                        onClick={() =>
+                          void removeRequest(
+                            user,
+                            `Request to @${user.username} cancelled.`,
+                          )
+                        }
+                        aria-label={`Cancel request to @${user.username}`}
+                      >
+                        Cancel request
+                      </BusyButton>
+                    </UserRow>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
+            <Card
+              id="friends"
+              title="Your friends"
+              description={
+                data.friends.length === 0
+                  ? undefined
+                  : board
+                    ? `By self-reported study time in ${formatDay(`${board.month}-01`, { month: 'long' })}`
+                    : hoursFailed &&
+                      'Study hours could not be loaded. Friends are listed by name.'
+              }
+              actions={
+                hoursFailed &&
+                data.friends.length > 0 && (
+                  <BusyButton
+                    variant="secondary"
+                    busy={hours.loading}
+                    onClick={() => {
+                      retried.current = true;
+                      void hours.reload();
+                    }}
+                  >
+                    Try again
+                  </BusyButton>
+                )
+              }
+              flush
+            >
+              {data.friends.length === 0 ? (
+                <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+                  No friends yet. Search for someone by their exact username to send a
+                  request.
+                </p>
+              ) : (
+                <ul ref={list} tabIndex={-1} className={`${LIST} focus:outline-none`}>
+                  {rankFriends(data.friends, board).map(({ user, score }) => (
+                    <UserRow
+                      key={user.username}
+                      user={user}
+                      detail={
+                        score !== null &&
+                        score.currentStreak > 0 && (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                            <Flame
+                              className="h-3.5 w-3.5 text-streak"
+                              aria-hidden="true"
+                            />
+                            {score.currentStreak}-day streak
+                          </span>
+                        )
+                      }
+                    >
+                      {score && (
+                        <span className="font-medium tabular-nums">
+                          {formatMinutes(score.monthMinutes)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          action.clearError();
+                          setRemoving(user);
+                        }}
+                        aria-label={`Remove @${user.username}`}
+                        className={ICON_BUTTON_DANGER}
+                      >
+                        <UserMinus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </UserRow>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
           <FindFriend
             account={account}
             data={data}
@@ -93,105 +245,6 @@ function Friends({ account }: { account: Account }) {
             onAccept={accept}
             busy={action.busy}
           />
-          <Notice message={notice} />
-          {!removing && <FormError message={action.error} />}
-
-          {data.incoming.length > 0 && (
-            <section aria-labelledby="incoming-heading" className="space-y-3">
-              <h2 id="incoming-heading" className="text-base font-semibold">
-                Requests for you
-              </h2>
-              <ul className={LIST}>
-                {data.incoming.map((user) => (
-                  <UserRow key={user.username} user={user}>
-                    <BusyButton
-                      busy={action.busy}
-                      onClick={() => void accept(user)}
-                      aria-label={`Accept @${user.username}`}
-                    >
-                      Accept
-                    </BusyButton>
-                    <BusyButton
-                      variant="secondary"
-                      busy={action.busy}
-                      onClick={() =>
-                        void removeRequest(
-                          user,
-                          `Request from @${user.username} declined.`,
-                        )
-                      }
-                      aria-label={`Decline @${user.username}`}
-                    >
-                      Decline
-                    </BusyButton>
-                  </UserRow>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {data.outgoing.length > 0 && (
-            <section aria-labelledby="outgoing-heading" className="space-y-3">
-              <h2 id="outgoing-heading" className="text-base font-semibold">
-                Waiting for an answer
-              </h2>
-              <ul className={LIST}>
-                {data.outgoing.map((user) => (
-                  <UserRow key={user.username} user={user}>
-                    <BusyButton
-                      variant="secondary"
-                      busy={action.busy}
-                      onClick={() =>
-                        void removeRequest(
-                          user,
-                          `Request to @${user.username} cancelled.`,
-                        )
-                      }
-                      aria-label={`Cancel request to @${user.username}`}
-                    >
-                      Cancel request
-                    </BusyButton>
-                  </UserRow>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section aria-labelledby="friends-heading" className="space-y-3">
-            <h2 id="friends-heading" className="text-base font-semibold">
-              Your friends
-            </h2>
-            {data.friends.length === 0 ? (
-              <EmptyState
-                icon={Users}
-                title="No friends yet"
-                description="Search for someone by their exact username to send a request."
-              />
-            ) : (
-              <ul className={LIST}>
-                {data.friends.map((user) => (
-                  <UserRow key={user.username} user={user}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        action.clearError();
-                        setRemoving(user);
-                      }}
-                      aria-label={`Remove @${user.username}`}
-                      className={buttonClass('secondary')}
-                    >
-                      Remove
-                    </button>
-                  </UserRow>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <Link href="/leaderboard" className={buttonClass('secondary')}>
-            <Trophy className="h-4 w-4" aria-hidden="true" />
-            Open the leaderboard
-          </Link>
 
           <ConfirmDialog
             open={removing !== null}
@@ -272,14 +325,8 @@ function FindFriend({
   }
 
   return (
-    <section
-      aria-labelledby="find-heading"
-      className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm"
-    >
-      <h2 id="find-heading" className="text-base font-semibold">
-        Find a friend
-      </h2>
-      <form {...form.formProps} aria-label="Find a friend" className="max-w-sm space-y-3">
+    <Card id="find" title="Find a friend">
+      <form {...form.formProps} aria-label="Find a friend" className="max-w-sm space-y-4">
         <TextField
           {...form.field('username')}
           label="Username"
@@ -292,19 +339,19 @@ function FindFriend({
           Search
         </BusyButton>
       </form>
-      <div role="status" className="empty:!mt-0">
+      <div role="status" className="mt-4 empty:mt-0">
         {result?.user === null && (
           <p className="text-sm text-muted-foreground">
             Nobody has the username @{result.query}. Check the spelling.
           </p>
         )}
         {result?.user && (
-          <ul aria-label="Search result" className="rounded-lg border border-border">
+          <ul aria-label="Search result" className="-mx-5 border-t border-border">
             <UserRow user={result.user}>{next(result.user)}</UserRow>
           </ul>
         )}
       </div>
-    </section>
+    </Card>
   );
 }
 

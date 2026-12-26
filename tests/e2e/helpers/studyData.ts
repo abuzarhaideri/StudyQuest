@@ -9,6 +9,7 @@ export interface StudyRecords {
   topics?: object[];
   sessions?: object[];
   exams?: object[];
+  preferences?: object[];
 }
 
 const createdAt = '2026-01-01T00:00:00.000Z';
@@ -34,6 +35,11 @@ export function session(startUtc: string, durationMin: number, more: object = {}
     createdAt: startedAtUtc,
     ...more,
   };
+}
+
+/** Settings with a chosen theme. Without any, the app is dark. */
+export function preferences(theme: 'light' | 'dark' | 'system') {
+  return [{ id: 'prefs', theme, defaultTimerMin: 30, timezoneOverride: null }];
 }
 
 export function subject(id: string, name: string) {

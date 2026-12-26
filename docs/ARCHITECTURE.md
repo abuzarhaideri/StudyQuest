@@ -36,7 +36,7 @@ One thing derived from studying crosses the line, and only when signed in: `{ da
 - **A session keeps the day and timezone it was recorded in.** Travelling does not move past study time.
 - **Sync** (`lib/api`, `features/sync`) compares daily totals with what the server last accepted and sends the differences, newest first. It keeps some of the daily allowance for today.
 - **The service worker** is generated after each build (`scripts/build-sw.mjs`). It stores the pages, their data and their files under a name that belongs to that build, and never stores API responses.
-- **Backups** (`features/settings/storage`) are JSON files with all local records. Restoring checks every record, adds what is missing and never changes what is there. A day counts as already sent only if its total still matches, so a damaged backup cannot erase an online score.
+- **Backups** (`features/settings/storage`) are JSON files with all local records. Restoring checks every record, adds what is missing and never changes what is there. A day counts as already sent only if its total still matches, so a damaged backup cannot erase an online score. Sessions longer than 48 hours count as damaged.
 - **Response headers** for the pages are in `public/_headers`.
 
 ## API (`apps/api`)
@@ -50,12 +50,15 @@ One thing derived from studying crosses the line, and only when signed in: `{ da
 - **Rate limits** use Workers rate limit bindings, per IP address and per user.
 - **Errors** always have the form `{ "error": { "code", "message", "fields"? } }`.
 
+- **Hours of the month** on leaderboards are added up from the stored daily totals when somebody asks for them. Nothing more is uploaded for it. The month is the current one in UTC, so that every row covers the same dates, and the response names it. Ranks still depend on XP, then streak.
+- **What others can see** of a user: display name, username, rank, XP, current streak and the minutes studied this month. The profile page is not part of the API: it is worked out on the device, for its owner only, and works without an account.
+
 Leaderboards are labelled "Self-reported": the server can check the plausibility of a total, not whether somebody really studied.
 
 ## Known limits
 
-- The global leaderboard reads all users on each request. The free plan's 5 million rows per day therefore allow about 2,500 views per day with 2,000 users.
-- A long history reaches the server over several days, because a user can send 20 totals per day.
+- The global leaderboard reads all users on each request. The free plan's 5 million rows per day therefore allow about 2,500 views per day with 2,000 users. The hours of the month add at most 31 rows for each user on the page.
+- A long history reaches the server over several days, because a user can send 20 totals per day. The newest days go first, so the hours of the current month are complete within three days.
 - A forgotten password cannot be reset, because StudyQuest has no email addresses. The study data on the device is not affected.
 - Study data belongs to the browser and the address of the site. Moving to another device, browser or address takes a backup and a restore.
 - Several devices on one account do not share study data. Each sends the totals it knows, and the last one sent counts for that day.

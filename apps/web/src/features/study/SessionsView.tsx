@@ -1,8 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertCircle, Loader2, Plus } from 'lucide-react';
+import { Loader2, Plus } from 'lucide-react';
+import { CARD } from '@/components/ui/Card';
+import { LoadError } from '@/components/ui/LoadError';
 import { Notice } from '@/components/ui/Notice';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { FIELD } from '@/components/ui/fieldStyles';
 import { buttonClass } from '@/components/ui/buttonStyles';
 import { runtimeTimezone } from '@/lib/db/dayKey';
 import type { StudySession } from '@/lib/db/schema';
@@ -13,9 +17,7 @@ import { SessionForm } from './SessionForm';
 import { SessionList } from './SessionList';
 import { sessionLabel } from './sessionTimes';
 
-const FILTER_LABEL = 'mb-1 block text-xs font-medium text-muted-foreground';
-const FILTER_INPUT =
-  'w-full min-w-0 rounded-lg border border-input-border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary';
+const FILTER_LABEL = 'mb-1 block text-[0.8125rem] text-muted-foreground';
 
 /** Sessions page: add form, date-range and subject filters, and the list. */
 export function SessionsView() {
@@ -59,25 +61,23 @@ export function SessionsView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Study Sessions</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Add sessions by hand and manage everything you have recorded.
-          </p>
-        </div>
-        {!showForm && (
-          <button
-            type="button"
-            id="add-session"
-            onClick={() => setShowForm(true)}
-            className={buttonClass('primary')}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add session
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Study sessions"
+        description="Add sessions by hand and manage everything you have recorded."
+        actions={
+          !showForm && (
+            <button
+              type="button"
+              id="add-session"
+              onClick={() => setShowForm(true)}
+              className={buttonClass('primary')}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add session
+            </button>
+          )
+        }
+      />
 
       {showForm && (
         <SessionForm
@@ -88,9 +88,9 @@ export function SessionsView() {
         />
       )}
 
-      <fieldset className="space-y-2">
+      <fieldset className={`flex flex-col gap-2 px-5 py-4 ${CARD}`}>
         <legend className="sr-only">Filter sessions</legend>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-[11rem_11rem_minmax(0,18rem)_auto]">
           <div className="min-w-0">
             <label htmlFor="filter-from" className={FILTER_LABEL}>
               From
@@ -103,7 +103,7 @@ export function SessionsView() {
               onChange={(e) => setFromDay(e.target.value)}
               aria-invalid={invalidRange}
               aria-describedby={invalidRange ? 'filter-range-error' : undefined}
-              className={FILTER_INPUT}
+              className={FIELD}
             />
           </div>
           <div className="min-w-0">
@@ -118,10 +118,10 @@ export function SessionsView() {
               onChange={(e) => setToDay(e.target.value)}
               aria-invalid={invalidRange}
               aria-describedby={invalidRange ? 'filter-range-error' : undefined}
-              className={FILTER_INPUT}
+              className={FIELD}
             />
           </div>
-          <div className="col-span-2 min-w-0 sm:col-span-1">
+          <div className="col-span-2 min-w-0 md:col-span-1">
             <label htmlFor="filter-subject" className={FILTER_LABEL}>
               Filter by subject
             </label>
@@ -129,7 +129,7 @@ export function SessionsView() {
               id="filter-subject"
               value={subjectId}
               onChange={(e) => setSubjectId(e.target.value)}
-              className={FILTER_INPUT}
+              className={FIELD}
             >
               <option value="">All subjects</option>
               {links.subjects.map((s) => (
@@ -147,37 +147,27 @@ export function SessionsView() {
                 setToDay('');
                 setSubjectId('');
               }}
-              className="self-end justify-self-start rounded py-2 text-xs text-muted-foreground underline hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              className={`self-end justify-self-start ${buttonClass('quiet')}`}
             >
               Clear filters
             </button>
           )}
         </div>
         {invalidRange && (
-          <p id="filter-range-error" role="alert" className="text-xs text-danger">
+          <p id="filter-range-error" role="alert" className="text-sm text-danger">
             The From date must not be after the To date. Showing all dates.
           </p>
         )}
       </fieldset>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-lg border border-danger bg-danger-surface p-4 text-sm text-danger"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {error}
-          <button
-            type="button"
-            onClick={() => {
-              void list.reload();
-              void links.reload();
-            }}
-            className="ml-auto rounded text-xs underline focus:outline-none focus:ring-2 focus:ring-danger"
-          >
-            Retry
-          </button>
-        </div>
+        <LoadError
+          message={error}
+          onRetry={() => {
+            void list.reload();
+            void links.reload();
+          }}
+        />
       )}
 
       <Notice message={notice} />
@@ -190,6 +180,7 @@ export function SessionsView() {
       ) : list.sessions.length > 0 ? (
         <SessionList
           sessions={list.sessions}
+          minutesOfDay={list.minutesOfDay}
           subjects={links.subjects}
           topics={links.topics}
           onUpdate={handleUpdate}
@@ -197,7 +188,7 @@ export function SessionsView() {
         />
       ) : (
         !error && (
-          <p className="py-8 text-center text-sm text-muted-foreground">
+          <p className={`px-6 py-12 text-center text-sm text-muted-foreground ${CARD}`}>
             {filtered
               ? 'No sessions match the current filters.'
               : 'No sessions yet. Add your first study session above.'}

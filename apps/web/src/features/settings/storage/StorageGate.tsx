@@ -92,7 +92,7 @@ export function StorageGate({ children }: { children: React.ReactNode }) {
       {full && (
         <div
           role="alert"
-          className="mb-6 rounded-xl border border-danger bg-danger-surface p-4 text-sm text-foreground"
+          className="mb-6 rounded-lg border border-danger bg-danger-surface p-4 text-sm text-foreground"
         >
           <p className="font-semibold">
             Your last change was not saved: storage is full.

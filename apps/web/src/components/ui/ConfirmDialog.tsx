@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
-import { buttonClass } from './buttonStyles';
+import { ICON_BUTTON, buttonClass } from './buttonStyles';
 import { Modal } from './Modal';
 
 interface ConfirmDialogProps {
@@ -65,11 +65,12 @@ function OpenConfirmDialog({
       onClose={onCancel}
       busy={busy}
       initialFocusRef={dangerous ? cancelRef : confirmRef}
-      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl"
+      // Important, because `space-y` around the dialog would set its margins.
+      className="!m-auto w-[calc(100%-2rem)] max-w-md rounded-lg"
     >
       <div className="p-6">
         <div className="flex items-start justify-between gap-3">
-          <h2 id={`${id}-title`} className="min-w-0 break-words text-base font-semibold">
+          <h2 id={`${id}-title`} className="min-w-0 break-words text-lg font-semibold">
             {title}
           </h2>
           <button
@@ -77,7 +78,7 @@ function OpenConfirmDialog({
             onClick={onCancel}
             disabled={busy}
             aria-label="Close dialog"
-            className="-mr-2 -mt-2 shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
+            className={`-mr-2 -mt-2 ${ICON_BUTTON}`}
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -87,7 +88,7 @@ function OpenConfirmDialog({
           {message}
         </div>
 
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button
             ref={cancelRef}
             type="button"

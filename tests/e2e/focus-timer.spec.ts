@@ -49,7 +49,7 @@ test('the navigation opens the timer', async ({ page }) => {
   await page.getByRole('link', { name: 'Focus', exact: true }).first().click();
   await expect(page).toHaveURL(/\/focus$/);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Focus Timer' }),
+    page.getByRole('heading', { level: 1, name: '6h left today to start a streak' }),
   ).toBeVisible();
 });
 
@@ -75,7 +75,7 @@ test('the default duration from preferences is preselected and can be changed', 
   await expectRemaining(page, 90);
 });
 
-test('pause freezes the countdown, resume continues it, reset saves nothing', async ({
+test('pause freezes the countdown, resume continues it, cancel saves nothing', async ({
   context,
   page,
 }) => {
@@ -98,7 +98,7 @@ test('pause freezes the countdown, resume continues it, reset saves nothing', as
   await context.clock.runFor('05:00');
   await expectRemaining(page, 15);
 
-  await page.getByRole('button', { name: 'Reset timer' }).click();
+  await page.getByRole('button', { name: 'Cancel timer' }).click();
   await expect(startButton(page)).toBeVisible();
   await expect(page).toHaveTitle('Focus Timer — StudyQuest');
   await context.clock.fastForward('01:00:00');
@@ -115,10 +115,10 @@ test('a full 30-minute run saves exactly one session with its subject and topic'
     'Geometry',
   ]);
   await page.reload();
-  await page.getByLabel('Subject').selectOption('Maths');
-  await page.getByLabel('Topic').selectOption('Geometry');
+  await page.getByLabel('What to study').selectOption('Geometry');
   await startButton(page).click();
-  await expect(page.getByText('Maths · Geometry')).toBeVisible();
+  await expect(page.getByText('Geometry', { exact: true })).toBeVisible();
+  await expect(page.getByText('Maths', { exact: true })).toBeVisible();
 
   await context.clock.runFor('29:00');
   await expectRemaining(page, 1);
@@ -138,13 +138,57 @@ test('a full 30-minute run saves exactly one session with its subject and topic'
   // Reloading the finished timer shows it again without saving it again.
   await page.reload();
   await expect(savedMessage(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Start New' }).click();
+  await page.getByRole('button', { name: 'Start another' }).click();
   await expect(startButton(page)).toBeVisible();
   await page.goto('/sessions');
   await expect(
-    page.getByRole('list', { name: 'Session list' }).getByRole('listitem'),
+    page.getByRole('group', { name: 'Session list' }).getByRole('listitem'),
   ).toHaveCount(1);
   await expect(page.getByText('Maths · Geometry')).toBeVisible();
+});
+
+test('Start is above the navigation bar on a small phone', async ({ context, page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openTimer(context, page);
+  const start = (await startButton(page).boundingBox())!;
+  const bar = (await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .boundingBox())!;
+  expect(start.y + start.height).toBeLessThan(bar.y);
+});
+
+test('a topic brings itself to the timer, and only the countdown stays on screen', async ({
+  context,
+  page,
+}) => {
+  await openTimer(context, page);
+  const { subjectId, topicIds } = await seedSubject(page, 'Maths', ['Algebra']);
+  await page.goto(`/subjects/detail#${subjectId}/${topicIds[0]}`);
+  await page.getByRole('link', { name: 'Study this topic' }).click();
+  await expect(page.getByLabel('What to study')).toHaveValue(
+    `${subjectId}/${topicIds[0]}`,
+  );
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav).toBeVisible();
+
+  await startButton(page).click();
+  await expect(page.getByText('Maths', { exact: true })).toBeVisible();
+  await expect(nav).toHaveCount(0);
+  await page.getByRole('link', { name: /^Back to Home/ }).click();
+  await expect(nav).toBeVisible();
+  await page.getByRole('link', { name: 'Timer running' }).click();
+  await expectRemaining(page, 30);
+
+  await context.clock.runFor('30:01');
+  await expect(savedMessage(page)).toBeVisible();
+  await expect(nav).toBeVisible();
+  expect(await timerSessions(page)).toMatchObject([{ subjectId, topicId: topicIds[0] }]);
+
+  // The headline counts what was just studied.
+  await page.getByRole('button', { name: 'Start another' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    '5h 30m left today to start a streak',
+  );
 });
 
 test('a reload mid-run keeps the countdown and still yields one session', async ({
@@ -346,12 +390,13 @@ test('a timer that ends while another page is open is saved and reported there',
   await openTimer(context, page);
   await startButton(page).click();
   await expect(countdown(page)).toBeVisible();
+  await page.getByRole('link', { name: /^Back to Home/ }).click();
   await page.getByRole('link', { name: 'Sessions', exact: true }).first().click();
   await expect(page.getByText('No sessions yet')).toBeVisible();
   await context.clock.runFor('30:01');
   await expect(page.getByText('Your 30-minute session has been saved.')).toBeVisible();
   await expect(
-    page.getByRole('list', { name: 'Session list' }).getByRole('listitem'),
+    page.getByRole('group', { name: 'Session list' }).getByRole('listitem'),
   ).toHaveCount(1);
   expect(await timerSessions(page)).toHaveLength(1);
   await page.getByRole('button', { name: 'Dismiss' }).click();
@@ -363,9 +408,40 @@ test('leaving the timer gives the next page its own title', async ({ context, pa
   await openTimer(context, page);
   await startButton(page).click();
   await expect(page).toHaveTitle(/^(30:00|29:\d\d) — /);
+  await page.getByRole('link', { name: /^Back to Home/ }).click();
   await page.getByRole('link', { name: 'Sessions', exact: true }).first().click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Study Sessions' }),
   ).toBeVisible();
   await expect(page).toHaveTitle(/Sessions/);
+});
+
+test('Home leads back to an open timer instead of offering another', async ({
+  context,
+  page,
+}) => {
+  await openTimer(context, page);
+  await seedSubject(page, 'Maths', ['Algebra']);
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startButton(page).click();
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const back = page.getByRole('link', { name: /^Back to Home/ });
+  await back.click();
+  await expect(page.getByText('Your focus timer is running.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Start block/ })).toHaveCount(0);
+  await expect(
+    nav.getByRole('link', { name: /^Focus\s*\(timer running\)$/ }),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Open timer' }).click();
+  await page.getByRole('button', { name: 'Pause timer' }).click();
+  await back.click();
+  await expect(page.getByText('Your focus timer is paused.')).toBeVisible();
+  await page.getByRole('link', { name: 'Open timer' }).click();
+  await page.getByRole('button', { name: 'Cancel timer' }).click();
+  await nav.getByRole('link', { name: 'Home' }).click();
+  await expect(page.getByRole('link', { name: 'Start block 1' })).toHaveAttribute(
+    'href',
+    /^\/focus#.+/,
+  );
 });

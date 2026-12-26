@@ -184,6 +184,15 @@ describe('Checkpoint toggle examples', () => {
     expect(result.checkpoints.revisionDone).toBe(true);
   });
 
+  it('sets a given value, whatever another tab stored meanwhile', async () => {
+    const subject = await addSubject(db, { name: 'TwoTabs', color: null });
+    const topic = await addTopic(db, { subjectId: subject.id, name: 'T4' });
+    for (const done of [true, true, false, false]) {
+      const result = await toggleCheckpoint(db, topic.id, 'pro', done);
+      expect(result.checkpoints).toEqual({ ...topic.checkpoints, pro: done });
+    }
+  });
+
   it('all four checkpoints can be toggled independently in sequence', async () => {
     const subject = await addSubject(db, { name: 'SequenceSubject', color: null });
     const topic = await addTopic(db, { subjectId: subject.id, name: 'T3' });

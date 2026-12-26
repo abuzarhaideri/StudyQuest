@@ -3,19 +3,17 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronRight, UserPlus, Users } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { GroupCreate, GroupJoin } from '@studyquest/shared';
 import { cloudApi } from '@/lib/api';
 import { useCloudQuery } from '@/lib/api/useCloudQuery';
-import { buttonClass } from '@/components/ui/buttonStyles';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BusyButton } from '@/components/ui/BusyButton';
 import { CloudData } from '@/features/authentication/CloudData';
 import { CloudGate } from '@/features/authentication/CloudGate';
 import { FormError, TextField } from '@/features/authentication/TextField';
 import { useCloudForm } from '@/features/authentication/useCloudForm';
-
-const CARD = 'space-y-3 rounded-xl border border-border bg-card p-5 shadow-sm';
 
 export function groupPath(id: string): string {
   return `/groups/detail?id=${encodeURIComponent(id)}`;
@@ -24,13 +22,10 @@ export function groupPath(id: string): string {
 export function GroupsView() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Groups</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Members of a group see each other&apos;s display name, username, XP and streak,
-          nothing else.
-        </p>
-      </div>
+      <PageHeader
+        title="Groups"
+        description="Members of a group see each other's display name, username, XP, streak and hours this month, nothing else."
+      />
       <CloudGate purpose="create or join groups">{() => <Groups />}</CloudGate>
     </div>
   );
@@ -39,34 +34,30 @@ export function GroupsView() {
 function Groups() {
   const query = useCloudQuery(cloudApi.groups);
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-2">
+    <div className="space-y-5">
+      <div className="grid gap-5 md:grid-cols-2">
         <JoinGroup />
         <CreateGroup onUncertain={query.reload} />
       </div>
-      <section aria-labelledby="my-groups-heading" className="space-y-3">
-        <h2 id="my-groups-heading" className="text-base font-semibold">
-          Your groups
-        </h2>
-        <CloudData query={query} loadingLabel="Loading your groups">
-          {({ groups }) =>
-            groups.length === 0 ? (
-              <EmptyState
-                icon={Users}
-                title="No groups yet"
-                description="Join one with a code from a friend, or create your own and share its code."
-              />
+      <CloudData query={query} loadingLabel="Loading your groups">
+        {({ groups }) => (
+          <Card id="my-groups" title="Your groups" flush>
+            {groups.length === 0 ? (
+              <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+                No groups yet. Join one with a code from a friend, or create your own and
+                share its code.
+              </p>
             ) : (
-              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+              <ul className="divide-y divide-border">
                 {groups.map((group) => (
                   <li key={group.id}>
                     <Link
                       href={groupPath(group.id)}
-                      className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                      className="flex min-h-14 items-center justify-between gap-3 rounded-lg px-5 py-3 hover:bg-background/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     >
                       <span className="min-w-0 break-words">
-                        <span className="font-medium text-foreground">{group.name}</span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="font-medium">{group.name}</span>
+                        <span className="block text-sm text-muted-foreground">
                           {group.memberCount} member{group.memberCount === 1 ? '' : 's'}
                           {group.isOwner && ', you are the owner'}
                         </span>
@@ -79,14 +70,10 @@ function Groups() {
                   </li>
                 ))}
               </ul>
-            )
-          }
-        </CloudData>
-      </section>
-      <Link href="/friends" className={buttonClass('secondary')}>
-        <UserPlus className="h-4 w-4" aria-hidden="true" />
-        Manage friends
-      </Link>
+            )}
+          </Card>
+        )}
+      </CloudData>
     </div>
   );
 }
@@ -103,11 +90,8 @@ function JoinGroup() {
     codeFields: { INVALID_JOIN_CODE: 'joinCode' },
   });
   return (
-    <section aria-labelledby="join-heading" className={CARD}>
-      <h2 id="join-heading" className="text-base font-semibold">
-        Join a group
-      </h2>
-      <form {...form.formProps} aria-label="Join a group" className="space-y-3">
+    <Card id="join" title="Join a group">
+      <form {...form.formProps} aria-label="Join a group" className="space-y-4">
         <TextField
           {...form.field('joinCode')}
           label="Join code"
@@ -120,7 +104,7 @@ function JoinGroup() {
           Join group
         </BusyButton>
       </form>
-    </section>
+    </Card>
   );
 }
 
@@ -144,15 +128,12 @@ function CreateGroup({ onUncertain }: { onUncertain: () => Promise<void> }) {
     },
   });
   return (
-    <section aria-labelledby="create-heading" className={CARD}>
-      <h2 id="create-heading" className="text-base font-semibold">
-        Create a group
-      </h2>
-      <form {...form.formProps} aria-label="Create a group" className="space-y-3">
+    <Card id="create" title="Create a group">
+      <form {...form.formProps} aria-label="Create a group" className="space-y-4">
         <TextField
           {...form.field('name')}
           label="Group name"
-          hint="Members see this name. You get a code to share with them."
+          hint="Members see it. You get a code to share."
         />
         <FormError message={form.formError} />
         {uncertain && form.formError && (
@@ -164,6 +145,6 @@ function CreateGroup({ onUncertain }: { onUncertain: () => Promise<void> }) {
           Create group
         </BusyButton>
       </form>
-    </section>
+    </Card>
   );
 }

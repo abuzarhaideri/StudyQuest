@@ -261,9 +261,16 @@ it('reaches every route the web app uses', async () => {
     code: 'CONFLICT',
   });
 
-  const own = { username: 'carol', displayName: 'C', xp: 0, currentStreak: 0 };
+  const own = {
+    username: 'carol',
+    displayName: 'C',
+    xp: 0,
+    currentStreak: 0,
+    monthMinutes: 0,
+  };
   expect(await cloud.friendsLeaderboard()).toEqual({
     entries: [{ rank: 1, ...own }],
+    month: expect.stringMatching(/^\d{4}-\d{2}$/),
     selfReported: true,
   });
   expect((await cloud.groupLeaderboard(group.id)).entries).toEqual([{ rank: 1, ...own }]);

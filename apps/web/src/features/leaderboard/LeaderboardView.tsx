@@ -9,9 +9,10 @@ import {
   UserPlus,
   type LucideIcon,
 } from 'lucide-react';
-import type { Account } from '@studyquest/shared';
+import type { Account, LeaderboardEntry } from '@studyquest/shared';
 import { cloudApi } from '@/lib/api';
 import { buttonClass } from '@/components/ui/buttonStyles';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CloudData } from '@/features/authentication/CloudData';
 import { CloudGate } from '@/features/authentication/CloudGate';
@@ -22,21 +23,18 @@ import { useLeaderboard } from './useLeaderboard';
 const PAGE_SIZE = 25;
 
 const TABS = [
-  { id: 'global', label: 'Global' },
   { id: 'friends', label: 'Friends' },
+  { id: 'global', label: 'Global' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
 export function LeaderboardView() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Leaderboard</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Compare XP and streaks. A day with 6 hours of study earns 10 XP, every 7 days in
-          a row another 50.
-        </p>
-      </div>
+      <PageHeader
+        title="Leaderboard"
+        description="A day with 6 hours of study earns 10 XP, every 7 days in a row another 50."
+      />
       <CloudGate purpose="see the leaderboards">
         {(account) => <Leaderboards account={account} />}
       </CloudGate>
@@ -45,7 +43,7 @@ export function LeaderboardView() {
 }
 
 function Leaderboards({ account }: { account: Account }) {
-  const [tab, setTab] = useState<TabId>('global');
+  const [tab, setTab] = useState<TabId>('friends');
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -60,39 +58,39 @@ function Leaderboards({ account }: { account: Account }) {
 
   return (
     <div className="space-y-4">
-      <SelfReportedNote />
-      <SyncStatusLine />
-      <div
-        role="tablist"
-        aria-label="Leaderboard"
-        onKeyDown={onKeyDown}
-        className="flex gap-1 border-b border-border"
-      >
-        {TABS.map(({ id, label }) => {
-          const selected = id === tab;
-          return (
-            <button
-              key={id}
-              ref={(element) => {
-                tabRefs.current[id] = element;
-              }}
-              type="button"
-              role="tab"
-              id={`leaderboard-tab-${id}`}
-              aria-selected={selected}
-              aria-controls="leaderboard-panel"
-              tabIndex={selected ? 0 : -1}
-              onClick={() => setTab(id)}
-              className={`-mb-px min-h-11 rounded-t-lg border-b-2 px-4 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary ${
-                selected
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
+      <div className="border-b border-border">
+        <div
+          role="tablist"
+          aria-label="Leaderboard"
+          onKeyDown={onKeyDown}
+          className="flex gap-2"
+        >
+          {TABS.map(({ id, label }) => {
+            const selected = id === tab;
+            return (
+              <button
+                key={id}
+                ref={(element) => {
+                  tabRefs.current[id] = element;
+                }}
+                type="button"
+                role="tab"
+                id={`leaderboard-tab-${id}`}
+                aria-selected={selected}
+                aria-controls="leaderboard-panel"
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setTab(id)}
+                className={`-mb-px min-h-11 rounded-t-lg border-b-2 px-3 text-[0.9375rem] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                  selected
+                    ? 'border-primary font-semibold text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div
         role="tabpanel"
@@ -106,6 +104,8 @@ function Leaderboards({ account }: { account: Account }) {
           <FriendsBoard account={account} />
         )}
       </div>
+      <SelfReportedNote />
+      <SyncStatusLine />
     </div>
   );
 }
@@ -125,11 +125,12 @@ function GlobalBoard({ account }: { account: Account }) {
   return (
     <>
       <CloudData query={board} loadingLabel="Loading the global leaderboard">
-        {({ entries }) =>
+        {({ entries, month }) =>
           entries.length > 0 ? (
             <LeaderboardTable
               caption={`Global leaderboard, page ${page + 1}`}
               entries={entries.slice(0, PAGE_SIZE)}
+              month={month}
               ownUsername={account.username}
             />
           ) : (
@@ -189,15 +190,52 @@ function PagerButton({
   );
 }
 
+const PLACE = new Intl.PluralRules('en-US', { type: 'ordinal' });
+const SUFFIX: Partial<Record<Intl.LDMLPluralRule, string>> = {
+  one: 'st',
+  two: 'nd',
+  few: 'rd',
+};
+
+/** Where the user stands among friends, in one sentence. */
+function Standing({
+  entries,
+  ownUsername,
+}: {
+  entries: readonly LeaderboardEntry[];
+  ownUsername: string;
+}) {
+  const index = entries.findIndex(({ username }) => username === ownUsername);
+  const own = entries[index];
+  if (!own || entries.length < 2) return null;
+  const place = `${own.rank}${SUFFIX[PLACE.select(own.rank)] ?? 'th'}`;
+  const above = entries[index - 1];
+  const gap = above ? above.xp - own.xp : 0;
+  return (
+    <p className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">
+      You are {place} of {entries.length}
+      {above && (
+        <span className="font-normal text-muted-foreground">
+          {gap > 0
+            ? `, ${gap.toLocaleString('en-US')} XP behind ${above.displayName}`
+            : `, level on XP with ${above.displayName}`}
+        </span>
+      )}
+    </p>
+  );
+}
+
 function FriendsBoard({ account }: { account: Account }) {
   const board = useLeaderboard(cloudApi.friendsLeaderboard);
   return (
     <CloudData query={board} loadingLabel="Loading the friends leaderboard">
-      {({ entries }) => (
+      {({ entries, month }) => (
         <>
+          <Standing entries={entries} ownUsername={account.username} />
           <LeaderboardTable
             caption="Friends leaderboard"
             entries={entries}
+            month={month}
             ownUsername={account.username}
           />
           {entries.length <= 1 && (
@@ -205,7 +243,7 @@ function FriendsBoard({ account }: { account: Account }) {
               Add friends to compare yourself with them.
             </p>
           )}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             <RefreshButton onClick={board.reload} busy={board.loading} />
             <Link href="/friends" className={buttonClass('secondary')}>
               <UserPlus className="h-4 w-4" aria-hidden="true" />

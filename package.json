@@ -13,7 +13,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p apps/api && tsc --noEmit -p apps/web && tsc --noEmit -p tsconfig.tests.json",
+    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p apps/api && tsc --noEmit -p apps/web && tsc --noEmit -p tsconfig.tests.json && tsc --noEmit -p scripts/demo",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:unit:integration": "vitest run",
@@ -22,7 +22,8 @@
     "dev": "npm run dev --workspace @studyquest/web",
     "dev:api": "npm run dev --workspace @studyquest/api",
     "db:migrate:local": "npm run db:migrate:local --workspace @studyquest/api",
-    "preview": "npm run build && npm run dev:api"
+    "preview": "npm run build && npm run dev:api",
+    "demo": "node scripts/demo/serve.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

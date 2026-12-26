@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { RADIO_FOCUS } from '@/components/ui/fieldStyles';
 
 interface ChoiceGroupProps<T extends string | number> {
   legend: string;
@@ -9,7 +10,7 @@ interface ChoiceGroupProps<T extends string | number> {
   onChange: (value: T) => void;
 }
 
-/** Radio buttons drawn as a row of tiles. */
+/** Radio buttons drawn as one row with the choice raised. */
 export function ChoiceGroup<T extends string | number>({
   legend,
   name,
@@ -20,11 +21,11 @@ export function ChoiceGroup<T extends string | number>({
   return (
     <fieldset disabled={value === null}>
       <legend className="sr-only">{legend}</legend>
-      <div className="flex flex-wrap gap-2 sm:gap-3">
+      <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {options.map(({ value: option, label, icon: Icon }) => (
           <label
             key={option}
-            className="flex min-h-11 min-w-16 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary sm:flex-none sm:px-5"
+            className={`flex min-h-11 min-w-16 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground has-[:checked]:bg-card has-[:checked]:font-semibold has-[:checked]:text-foreground forced-colors:has-[:checked]:border-2 lg:min-h-9 ${RADIO_FOCUS}`}
           >
             <input
               type="radio"

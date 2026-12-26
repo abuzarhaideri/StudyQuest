@@ -1,75 +1,96 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
+import { useLocalQuery } from '@/hooks/useLocalQuery';
+import { upcomingExams, type Exam } from '@/lib/db';
 import { getDb } from '@/lib/db/db';
-import { userMessage } from '@/lib/db/errors';
-import type { CheckpointKey, Subject, Topic } from '@/lib/db/schema';
-import { getSubject, updateSubject, type SubjectPatch } from '@/lib/db/subjects';
+import { todayLocal } from '@/lib/db/dayKey';
+import type { CheckpointKey, Subject } from '@/lib/db/schema';
+import { sessionsByRange } from '@/lib/db/sessions';
+import { listSubjects, updateSubject, type SubjectPatch } from '@/lib/db/subjects';
 import {
   addTopic,
   deleteTopicWithSnapshots,
-  listTopicsBySubject,
+  listTopics,
   toggleCheckpoint,
   updateTopic,
   type TopicPatch,
 } from '@/lib/db/topics';
+import { buildTopicSheet, type TopicRow } from '@/lib/calculations/topicSheet';
 
-export interface UseSubjectDetailState {
-  /** Undefined until loaded, null when no such subject exists. */
-  subject: Subject | null | undefined;
-  topics: Topic[];
-  error: string | null;
+export interface SubjectDetailData {
+  subject: Subject;
+  /** All subjects, for switching between them. */
+  subjects: Subject[];
+  rows: TopicRow[];
+  /** All study time of the subject, with or without a topic. */
+  minutes: number;
+  nextExam: Exam | null;
+  today: string;
+}
+
+export interface SubjectActions {
   updateSubject: (patch: SubjectPatch) => Promise<void>;
   addTopic: (input: { name: string; note: string }) => Promise<void>;
   updateTopic: (id: string, patch: TopicPatch) => Promise<void>;
   removeTopic: (id: string) => Promise<void>;
-  toggle: (id: string, key: CheckpointKey) => Promise<void>;
-  reload: () => Promise<void>;
+  setCheckpoint: (id: string, key: CheckpointKey, done: boolean) => Promise<void>;
+}
+
+export interface UseSubjectDetailState {
+  /** Null until loaded; its `detail` is null when no such subject exists. */
+  data: { detail: SubjectDetailData | null } | null;
+  error: string | null;
+  retry: () => void;
+  /** Each resolves once `data` shows the change. */
+  actions: SubjectActions;
+}
+
+async function load(subjectId: string): Promise<SubjectDetailData | null> {
+  const db = getDb();
+  const [subjects, topics, sessions, exams] = await Promise.all([
+    listSubjects(db),
+    listTopics(db),
+    // Every session: overlapping time is shared out between all of them.
+    sessionsByRange(db, {}),
+    upcomingExams(db),
+  ]);
+  const subject = subjects.find(({ id }) => id === subjectId);
+  if (!subject) return null;
+  const sheet = buildTopicSheet(sessions, subjects, topics);
+  return {
+    subject,
+    subjects,
+    rows: sheet.rows.filter((row) => row.subject.id === subjectId),
+    minutes: sheet.subjectMinutes.get(subjectId) ?? 0,
+    nextExam: exams.find((exam) => exam.subjectId === subjectId) ?? null,
+    today: todayLocal(),
+  };
 }
 
 /** One subject and its topics (Requirements 4.4-4.9). */
 export function useSubjectDetail(subjectId: string): UseSubjectDetailState {
-  const [subject, setSubject] = useState<Subject | null | undefined>(undefined);
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    try {
-      const db = getDb();
-      const [nextSubject, nextTopics] = await Promise.all([
-        getSubject(db, subjectId),
-        listTopicsBySubject(db, subjectId),
-      ]);
-      setSubject(nextSubject ?? null);
-      setTopics(nextTopics);
-      setError(null);
-    } catch (err) {
-      setError(userMessage(err, 'This subject could not be loaded.'));
-    }
-  }, [subjectId]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  /** Runs a write, then shows the stored result. */
-  const change = useCallback(
-    async (write: Promise<unknown>) => {
-      await write;
-      await reload();
-    },
-    [reload],
+  const read = useCallback(async () => ({ detail: await load(subjectId) }), [subjectId]);
+  const { data, error, retry, refresh } = useLocalQuery(
+    read,
+    'This subject could not be loaded.',
   );
 
+  async function change(write: Promise<unknown>) {
+    await write;
+    await refresh();
+  }
+
   return {
-    subject,
-    topics,
+    data,
     error,
-    updateSubject: (patch) => change(updateSubject(getDb(), subjectId, patch)),
-    addTopic: ({ name, note }) => change(addTopic(getDb(), { subjectId, name, note })),
-    updateTopic: (id, patch) => change(updateTopic(getDb(), id, patch)),
-    removeTopic: (id) => change(deleteTopicWithSnapshots(getDb(), id)),
-    toggle: (id, key) => change(toggleCheckpoint(getDb(), id, key)),
-    reload,
+    retry,
+    actions: {
+      updateSubject: (patch) => change(updateSubject(getDb(), subjectId, patch)),
+      addTopic: ({ name, note }) => change(addTopic(getDb(), { subjectId, name, note })),
+      updateTopic: (id, patch) => change(updateTopic(getDb(), id, patch)),
+      removeTopic: (id) => change(deleteTopicWithSnapshots(getDb(), id)),
+      setCheckpoint: (id, key, done) => change(toggleCheckpoint(getDb(), id, key, done)),
+    },
   };
 }

@@ -26,7 +26,8 @@ export function AccountSection() {
 
   return (
     <SettingsSection id="account" title="Account">
-      <div className="space-y-4">
+      {/* Not `space-y`: the notice is there without being visible. */}
+      <div className="flex flex-col gap-4">
         <Notice message={state.status === 'signed-in' ? null : farewell} />
         {state.status === 'signed-in' ? (
           <SignedIn
@@ -42,7 +43,7 @@ export function AccountSection() {
                 : 'You are using StudyQuest without an account. Everything is stored on this device.'}
             </p>
             {state.status === 'signed-out' && (
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-wrap gap-2">
                 <Link
                   href={withReturnPath('/login', '/settings')}
                   className={buttonClass('secondary')}
@@ -105,7 +106,7 @@ function SignedIn({
       </div>
       <DisplayNameForm account={account} />
       <div className="space-y-3 border-t border-border pt-5">
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-2">
           <BusyButton
             variant="secondary"
             busy={signOut.busy}
@@ -117,7 +118,7 @@ function SignedIn({
           <DeleteAccount account={account} onFarewell={onFarewell} />
         </div>
         <FormError message={signOut.error} />
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Signing out keeps everything on this device.
         </p>
       </div>
@@ -197,7 +198,7 @@ function DeleteAccount({
 
   return (
     <>
-      <button type="button" onClick={openDialog} className={buttonClass('danger')}>
+      <button type="button" onClick={openDialog} className={buttonClass('warning')}>
         <Trash2 className="h-4 w-4" aria-hidden="true" />
         Delete account
       </button>
@@ -216,7 +217,7 @@ function DeleteAccount({
                 id={purgeId}
                 checked={purge}
                 onChange={(event) => setPurge(event.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-primary)] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-card"
+                className="mt-0.5 h-5 w-5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card"
               />
               <label htmlFor={purgeId} className="text-foreground">
                 Also delete all study data and settings on this device

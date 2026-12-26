@@ -129,13 +129,14 @@ export async function updateTopic(
 }
 
 /**
- * Toggles ONE checkpoint independently of the other three (4.5) and
- * persists immediately (4.6).
+ * Changes ONE checkpoint independently of the other three (4.5) and
+ * persists immediately (4.6). Without `done` it becomes the opposite of what is stored.
  */
 export async function toggleCheckpoint(
   db: StudyQuestDatabase,
   topicId: string,
   key: CheckpointKey,
+  done?: boolean,
 ): Promise<Topic> {
   if (!CHECKPOINT_KEYS.includes(key)) {
     throw new RepositoryError(`Unknown checkpoint: ${key}`, 'VALIDATION');
@@ -149,7 +150,7 @@ export async function toggleCheckpoint(
       ...existing,
       checkpoints: {
         ...existing.checkpoints,
-        [key]: !existing.checkpoints[key],
+        [key]: done ?? !existing.checkpoints[key],
       },
     };
     await db.topics.put(updated);

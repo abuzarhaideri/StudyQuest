@@ -298,8 +298,8 @@ test('"Everything" empties the device, sends no request and resets settings', as
   page,
 }) => {
   await openWithData(page);
-  await page.getByRole('radio', { name: 'Dark' }).check({ force: true });
-  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await page.getByRole('radio', { name: 'Light' }).check({ force: true });
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
 
   await page.getByRole('checkbox', { name: 'Everything' }).check();
   await page.getByRole('button', { name: 'Delete selected data' }).click();
@@ -315,8 +315,8 @@ test('"Everything" empties the device, sends no request and resets settings', as
   for (const store of ['sessions', 'subjects', 'topics', 'exams', 'syncQueue']) {
     expect(await read(page, store), store).toEqual([]);
   }
-  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-  await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
   expect(writes).toEqual([]);
 });
 
@@ -435,16 +435,18 @@ test('a full device is reported and the unsaved change is taken back', async ({
   const { origin } = new URL(page.url());
   await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
 
-  await page.getByRole('radio', { name: 'Dark' }).click({ force: true });
+  await page.getByRole('radio', { name: 'Light' }).click({ force: true });
   const alert = page.getByRole('alert').filter({ hasText: 'storage is full' });
   await expect(alert).toBeVisible();
   await expect(page.getByText('Your theme could not be saved')).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
-  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
 
   await cdp.send('Storage.overrideQuotaForOrigin', { origin });
   await alert.getByRole('button', { name: 'Dismiss' }).click();
-  await page.getByRole('radio', { name: 'Dark' }).click({ force: true });
-  await expect.poll(async () => (await read(page, 'preferences'))[0]?.theme).toBe('dark');
+  await page.getByRole('radio', { name: 'Light' }).click({ force: true });
+  await expect
+    .poll(async () => (await read(page, 'preferences'))[0]?.theme)
+    .toBe('light');
   await expect(alert).toBeHidden();
 });

@@ -16,7 +16,7 @@ Nothing, as long as the account stays on the **Workers Free** plan. When a limit
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | 10 ms CPU time per API request      | Measured locally: 2 to 5 ms, including the local database, with 2,000 users and a history of 1,000 days             |
 | 100,000 API requests per day        | Pages and other files do not count. Above it, accounts and leaderboards stop until midnight UTC; studying continues |
-| 5 million rows read per day (D1)    | A leaderboard view reads one row per user                                                                           |
+| 5 million rows read per day (D1)    | A leaderboard view reads one row per user, plus up to 31 for each user on the page                                  |
 | 100,000 rows written per day (D1)   | Sending one day's total writes a handful of rows                                                                    |
 | 500 MB per database, 7 days of undo | Far more than daily totals need                                                                                     |
 

@@ -9,6 +9,7 @@ const ROUTES = [
   '/focus',
   '/exams',
   '/analytics',
+  '/profile',
   '/settings',
   '/offline',
   '/no-such-page',
@@ -41,9 +42,9 @@ test.describe('on a phone', () => {
     const bar = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(bar.getByRole('link')).toHaveText([
       'Home',
-      'Sessions',
-      'Subjects',
       'Focus',
+      'Sessions',
+      'Ranks',
     ]);
     for (const link of await bar.getByRole('link').all()) {
       const box = await link.boundingBox();
@@ -55,10 +56,12 @@ test.describe('on a phone', () => {
     await more.click();
     const sheet = page.getByRole('dialog', { name: 'More pages' });
     await expect(sheet.getByRole('link')).toHaveText([
+      'Subjects',
       'Exams',
       'Analytics',
-      'Leaderboard',
       'Groups',
+      'Friends',
+      'Profile',
       'Settings',
     ]);
     await sheet.getByRole('link', { name: 'Settings' }).click();
@@ -77,7 +80,7 @@ test.describe('on a phone', () => {
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog', { name: 'More pages' });
     await expect(sheet.locator(':focus')).toHaveCount(1);
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 9; i++) {
       await page.keyboard.press('Tab');
       await expect(sheet.locator(':focus')).toHaveCount(1);
     }

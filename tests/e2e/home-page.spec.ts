@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('shows the dashboard with the app navigation', async ({ page }) => {
+test('shows Home with the app navigation', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle(/studyquest/i);
   await expect(
@@ -10,13 +10,15 @@ test('shows the dashboard with the app navigation', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(nav.getByRole('link')).toHaveText([
     'Home',
+    'Focus',
     'Sessions',
     'Subjects',
-    'Focus',
     'Exams',
     'Analytics',
     'Leaderboard',
     'Groups',
+    'Friends',
+    'Profile',
     'Settings',
   ]);
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Home');
@@ -29,6 +31,15 @@ test('marks the page the user navigated to', async ({ page }) => {
   await expect(page.getByRole('navigation').locator('[aria-current="page"]')).toHaveText(
     'Exams',
   );
+});
+
+test('the page of a subject belongs to Subjects', async ({ page }) => {
+  for (const path of ['/subjects', '/subjects/detail']) {
+    await page.goto(path);
+    await expect(
+      page.getByRole('navigation').locator('[aria-current="page"]'),
+    ).toHaveText('Subjects');
+  }
 });
 
 test('the skip link is the first stop and moves focus to the content', async ({
@@ -48,7 +59,7 @@ test('an unknown address answers 404 with a way back', async ({ page }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to your dashboard' }).click();
+  await page.getByRole('link', { name: 'Go to Home' }).click();
   await expect(page).toHaveURL('/');
 });
 

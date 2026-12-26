@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
-import { CalendarDays, Edit2, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { ICON_BUTTON, ICON_BUTTON_DANGER } from '@/components/ui/buttonStyles';
+import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { formatDay } from '@/lib/calculations/format';
 import { userMessage } from '@/lib/db/errors';
@@ -60,56 +62,48 @@ function ExamRow({ exam, today, subjects, muted, onEdit, onDelete }: ExamRowProp
   }
 
   return (
-    <li
-      className={`rounded-xl border border-border p-4 ${muted ? 'border-dashed' : 'bg-card'}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
-          <p
-            className={`break-words text-sm font-semibold ${muted ? 'text-muted-foreground' : 'text-card-foreground'}`}
-          >
-            {exam.title}
-          </p>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-              {formatDay(exam.examDateLocal)}
-            </span>
-
-            {daysLeft && (
-              <span className="rounded-full border border-primary px-2 py-0.5 text-xs font-medium text-primary">
-                {daysLeft}
-              </span>
-            )}
-
-            {subject && <span className="min-w-0 max-w-full break-words">{subject}</span>}
-          </div>
-
-          {exam.note && (
-            <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-              {exam.note}
+    <li className="py-3 pl-5 pr-3">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 gap-4 py-2 sm:flex sm:items-start">
+          <div className="min-w-0 flex-1">
+            <p
+              className={`break-words font-medium ${muted ? 'text-muted-foreground' : ''}`}
+            >
+              {exam.title}
             </p>
+            <p className="mt-0.5 break-words text-sm text-muted-foreground">
+              {formatDay(exam.examDateLocal)}
+              {subject && `, ${subject}`}
+            </p>
+            {exam.note && (
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                {exam.note}
+              </p>
+            )}
+          </div>
+          {daysLeft && (
+            <span className="inline-block shrink-0 rounded-md bg-highlight px-2 py-0.5 text-sm font-semibold text-accent max-sm:mt-2">
+              {daysLeft}
+            </span>
           )}
         </div>
-
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0">
           <button
             type="button"
             id={`edit-exam-${exam.id}`}
             onClick={() => onEdit(exam)}
             aria-label={`Edit exam ${exam.title}`}
-            className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+            className={ICON_BUTTON}
           >
-            <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <Pencil className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => setDeleteConfirm(true)}
             aria-label={`Delete exam ${exam.title}`}
-            className="rounded p-1.5 text-muted-foreground hover:bg-danger-surface hover:text-danger focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
+            className={ICON_BUTTON_DANGER}
           >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -148,21 +142,14 @@ export function ExamList({
   onDelete,
 }: ExamListProps) {
   return (
-    <div className="space-y-8">
-      {/* Upcoming section */}
-      <section aria-labelledby="upcoming-exams-heading">
-        <h2
-          id="upcoming-exams-heading"
-          className="mb-3 text-base font-semibold text-foreground"
-        >
-          Upcoming
-        </h2>
+    <div className="space-y-5">
+      <Card id="upcoming-exams" title="Upcoming" flush>
         {upcoming.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border py-8 text-center text-sm text-muted-foreground">
+          <p className="px-6 py-10 text-center text-sm text-muted-foreground">
             No upcoming exams. Add one to start planning.
           </p>
         ) : (
-          <ul className="space-y-3" aria-label="Upcoming exams">
+          <ul className="divide-y divide-border" aria-label="Upcoming exams">
             {upcoming.map((exam) => (
               <ExamRow
                 key={exam.id}
@@ -175,18 +162,11 @@ export function ExamList({
             ))}
           </ul>
         )}
-      </section>
+      </Card>
 
-      {/* Past section */}
       {past.length > 0 && (
-        <section aria-labelledby="past-exams-heading">
-          <h2
-            id="past-exams-heading"
-            className="mb-3 text-base font-semibold text-foreground"
-          >
-            Past
-          </h2>
-          <ul className="space-y-3" aria-label="Past exams">
+        <Card id="past-exams" title="Past" flush>
+          <ul className="divide-y divide-border" aria-label="Past exams">
             {past.map((exam) => (
               <ExamRow
                 key={exam.id}
@@ -199,7 +179,7 @@ export function ExamList({
               />
             ))}
           </ul>
-        </section>
+        </Card>
       )}
     </div>
   );

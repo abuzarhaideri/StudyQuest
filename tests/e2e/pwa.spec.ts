@@ -21,6 +21,7 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
 
 interface Site {
@@ -69,12 +70,13 @@ const test = base.extend<object, { site: Site }>({
 });
 
 const LOCAL_ROUTES: [path: string, heading: string | RegExp][] = [
-  ['/', 'Dashboard'],
+  ['/', 'Welcome to StudyQuest'],
   ['/sessions', /sessions/i],
   ['/subjects', 'Subjects'],
-  ['/focus', /focus timer/i],
+  ['/focus', /left today/],
   ['/exams', /exams/i],
   ['/analytics', /analytics/i],
+  ['/profile', 'Your profile'],
   ['/settings', 'Settings'],
 ];
 
@@ -148,6 +150,8 @@ test('every local page opens offline, directly and through the navigation', asyn
   page.on('load', () => loads++);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
   for (const [path, heading] of LOCAL_ROUTES) {
+    // Linked from Home once there are subjects.
+    if (path === '/subjects') continue;
     await nav.locator(`a[href="${path}"]`).click();
     await expect(page).toHaveURL(path);
     await expect(
@@ -175,7 +179,7 @@ test('records made offline survive a reload and open on their own page', async (
     .first()
     .click();
   await page.getByRole('textbox', { name: /subject name/i }).fill('Offline chemistry');
-  await page.getByRole('button', { name: /^add$/i }).click();
+  await page.getByRole('button', { name: /^add subject$/i }).click();
   await page.getByRole('link', { name: /offline chemistry/i }).click();
   await expect(page.getByRole('heading', { name: 'Offline chemistry' })).toBeVisible();
 
@@ -195,8 +199,10 @@ test('an address that is not stored shows the offline page', async ({
   ).toBeVisible();
   await expect(page).toHaveURL('/not-stored/anywhere');
 
-  await page.getByRole('link', { name: 'Go to your dashboard' }).click();
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.getByRole('link', { name: 'Go to Home' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Welcome to StudyQuest' }),
+  ).toBeVisible();
 
   await page.goto('/not-stored/anywhere');
   await context.setOffline(false);

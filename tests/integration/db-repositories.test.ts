@@ -607,9 +607,9 @@ describe('ExamRepo edits and day boundary', () => {
 describe('PreferencesRepo (2.5, part 2)', () => {
   it('returns and persists defaults (11.1)', async () => {
     const prefs = await getPreferences(db);
-    expect(prefs).toMatchObject({ theme: 'system', defaultTimerMin: 30 });
+    expect(prefs).toMatchObject({ theme: 'dark', defaultTimerMin: 30 });
     const again = await getPreferences(db);
-    expect(again.theme).toBe('system');
+    expect(again.theme).toBe('dark');
   });
 
   it('updates with validation (11.3)', async () => {

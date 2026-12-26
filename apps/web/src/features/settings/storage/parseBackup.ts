@@ -88,9 +88,15 @@ const SessionRecord: z.ZodType<StudySession> = z.object({
 });
 
 const DAY_MS = 86_400_000;
+/**
+ * The app records at most about 25 hours: until the same time the next day, across a
+ * clock change. A damaged length would otherwise fill years of days with study time.
+ */
+const MAX_SESSION_MS = 2 * DAY_MS;
 
 function isPlausible(session: StudySession, nowMs: number): boolean {
   const { startedAtUtc, durationMin, tz, dayLocal } = session;
+  if (durationMin * 60_000 > MAX_SESSION_MS) return false;
   // A day of slack, because the clock of the other device may have been ahead.
   if (Date.parse(startedAtUtc) + durationMin * 60_000 > nowMs + DAY_MS) return false;
   // The stored day stays as it is. Devices with different timezone rules can disagree

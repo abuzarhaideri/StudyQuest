@@ -150,15 +150,24 @@ describe('response shape (9.3, 14.5)', () => {
       // toStrictEqual fails on any additional key at either level.
       expect(body).toStrictEqual({
         entries: [
-          { rank: 1, displayName: 'BOB', username: 'bob', xp: 30, currentStreak: 2 },
+          {
+            rank: 1,
+            displayName: 'BOB',
+            username: 'bob',
+            xp: 30,
+            currentStreak: 2,
+            monthMinutes: 0,
+          },
           {
             rank: 2,
             displayName: 'The Viewer',
             username: 'viewer',
             xp: 0,
             currentStreak: 0,
+            monthMinutes: 0,
           },
         ],
+        month: '2026-03',
         selfReported: true,
       });
     },
@@ -209,6 +218,87 @@ describe('content', () => {
     const entries = await board('global');
     expect(names(entries)).toEqual(['top', 'zed', 'amy', 'bob', 'bob_1', 'viewer']);
     expect(entries.map(({ rank }) => rank)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe('hours this month', () => {
+  /** Stores daily totals directly, for any date. */
+  async function study(username: string, days: Record<string, number>): Promise<void> {
+    await api.rows(
+      `INSERT INTO daily_summaries (id, user_id, day, tz, minutes)
+       SELECT lower(hex(randomblob(16))), users.id, key, 'UTC', value
+       FROM json_each(?) JOIN users ON users.username = ?`,
+      JSON.stringify(days),
+      username,
+    );
+  }
+  const minutes = (entries: readonly LeaderboardEntry[]) =>
+    Object.fromEntries(entries.map((entry) => [entry.username, entry.monthMinutes]));
+
+  it.each(['global', 'friends', 'group/g1'])(
+    '%s adds up the days of the current month only, for each user',
+    async (path) => {
+      await seed([{ username: 'bob' }]);
+      await befriend('viewer', 'bob', 'accepted');
+      await createGroup('g1', ['bob', 'viewer']);
+      await study('bob', {
+        '2025-03-10': 1000,
+        '2026-02-28': 500,
+        '2026-03-01': 90,
+        '2026-03-10': 30,
+        '2026-03-31': 5,
+        '2026-04-01': 700,
+      });
+      await study('viewer', { '2026-03-09': 400 });
+      expect(minutes(await board(path))).toEqual({ bob: 125, viewer: 400 });
+    },
+  );
+
+  it('starts again at zero when the month changes', async () => {
+    await study('viewer', { '2026-03-31': 60 });
+    api.clock.now = Date.parse('2026-03-31T23:59:59.999Z');
+    const march = await viewer.get<LeaderboardResponse>('/v1/leaderboard/friends');
+    expect(march.body).toMatchObject({
+      month: '2026-03',
+      entries: [{ monthMinutes: 60 }],
+    });
+    api.clock.now += 1;
+    const april = await viewer.get<LeaderboardResponse>('/v1/leaderboard/friends');
+    expect(april.body).toMatchObject({
+      month: '2026-04',
+      entries: [{ monthMinutes: 0 }],
+    });
+  });
+
+  it('follows a correction and does not change the ranking', async () => {
+    await seed([{ username: 'leader', days: 1 }]);
+    for (const total of [300, 120]) {
+      const res = await viewer.post('/v1/sync/summary', {
+        day: '2026-03-10',
+        tz: 'UTC',
+        minutes: total,
+      });
+      expect(res.status).toBe(200);
+      const entries = await board('global');
+      expect(names(entries)).toEqual(['leader', 'viewer']);
+      expect(minutes(entries)).toEqual({ leader: 0, viewer: total });
+    }
+  });
+
+  it('keeps each total with its user across pages', async () => {
+    const users = Array.from({ length: 6 }, (_, i) => `user_${i}`);
+    await seed(users.map((username) => ({ username, days: 1 })));
+    for (const [i, username] of users.entries()) {
+      await study(username, { '2026-03-02': i + 1 });
+    }
+    const pages = [
+      ...(await board('global?limit=4')),
+      ...(await board('global?limit=4&offset=4')),
+    ];
+    expect(minutes(pages)).toEqual({
+      ...Object.fromEntries(users.map((username, i) => [username, i + 1])),
+      viewer: 0,
+    });
   });
 });
 

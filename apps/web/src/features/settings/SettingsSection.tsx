@@ -1,3 +1,5 @@
+import { Card } from '@/components/ui/Card';
+
 interface SettingsSectionProps {
   id: string;
   title: string;
@@ -5,24 +7,8 @@ interface SettingsSectionProps {
   children: React.ReactNode;
 }
 
-export function SettingsSection({
-  id,
-  title,
-  description,
-  children,
-}: SettingsSectionProps) {
-  return (
-    <section
-      aria-labelledby={`${id}-heading`}
-      className="rounded-xl border border-border bg-card p-5 shadow-sm"
-    >
-      <h2 id={`${id}-heading`} className="text-base font-semibold text-foreground">
-        {title}
-      </h2>
-      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
+export function SettingsSection(props: SettingsSectionProps) {
+  return <Card {...props} />;
 }
 
 export function SettingsError({ message }: { message: string | null }) {

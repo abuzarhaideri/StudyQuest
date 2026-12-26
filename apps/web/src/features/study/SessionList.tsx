@@ -1,9 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Edit2, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { localDayOf } from '@studyquest/shared';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { formatDay, formatTime } from '@/lib/calculations/format';
+import { ICON_BUTTON, ICON_BUTTON_DANGER } from '@/components/ui/buttonStyles';
+import { CARD } from '@/components/ui/Card';
+import { NO_SUBJECT_COLOR, subjectColors } from '@/features/subjects/subjectColors';
+import { formatDay, formatMinutes, formatTime } from '@/lib/calculations/format';
 import { userMessage } from '@/lib/db/errors';
 import type { StudySession, Subject, Topic } from '@/lib/db/schema';
 import type { SessionPatch } from '@/lib/db/sessions';
@@ -12,6 +16,7 @@ import { formatDuration, sessionLabel } from './sessionTimes';
 
 interface SessionListProps {
   sessions: StudySession[];
+  minutesOfDay: ReadonlyMap<string, number>;
   subjects: Subject[];
   topics: Topic[];
   onUpdate: (session: StudySession, patch: SessionPatch) => Promise<void>;
@@ -42,12 +47,94 @@ function linkedNames(
   return { text: names.join(' · ') || 'No subject', detached };
 }
 
-const BADGE =
-  'ml-2 inline-block rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground';
+const BADGE = 'inline-block rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground';
 
-/** Session rows with inline editing and confirmed deletion (3.4, 3.5, 4.10). */
+/** Sessions under the day they started on, in the order they come in. */
+function byDay(sessions: readonly StudySession[]): [string, StudySession[]][] {
+  const days = new Map<string, StudySession[]>();
+  for (const session of sessions) {
+    const ofDay = days.get(session.dayLocal);
+    if (ofDay) ofDay.push(session);
+    else days.set(session.dayLocal, [session]);
+  }
+  return [...days];
+}
+
+function SessionRow({
+  session,
+  names,
+  color,
+  onEdit,
+  onDelete,
+}: {
+  session: StudySession;
+  names: { text: string; detached: boolean };
+  color: string;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const startMs = Date.parse(session.startedAtUtc);
+  const endMs = startMs + session.durationMin * 60_000;
+  const start = formatTime(startMs, session.tz);
+  const end = formatTime(endMs, session.tz);
+  // Its time after midnight counts for the day after.
+  const pastMidnight = localDayOf(endMs - 1, session.tz) !== session.dayLocal;
+  const label = sessionLabel(session);
+  return (
+    <div className="flex items-start gap-3 py-3 pl-5 pr-3">
+      <span
+        aria-hidden="true"
+        className="mt-[0.9rem] h-2.5 w-2.5 shrink-0 rounded-full forced-color-adjust-none lg:mt-[0.7rem]"
+        style={{ background: color }}
+      />
+      <div className="min-w-0 flex-1 py-2 text-[0.9375rem] lg:py-2">
+        <div className="gap-x-6 sm:flex sm:items-baseline">
+          <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 break-words font-medium">{names.text}</span>
+            {names.detached && <span className={BADGE}>Detached</span>}
+            {session.source === 'timer' && <span className={BADGE}>Timer</span>}
+          </p>
+          <p className="shrink-0 text-sm tabular-nums text-muted-foreground max-sm:mt-0.5">
+            {start} – {end}
+            {pastMidnight && ' next day'}{' '}
+            <span className="whitespace-nowrap font-medium text-foreground sm:ml-4 sm:inline-block sm:min-w-16 sm:text-right">
+              {formatDuration(session.durationMin)}
+            </span>
+          </p>
+        </div>
+        {session.note && (
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+            {session.note}
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0">
+        <button
+          type="button"
+          id={`edit-session-${session.id}`}
+          onClick={onEdit}
+          aria-label={`Edit session on ${label}`}
+          className={ICON_BUTTON}
+        >
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label={`Delete session on ${label}`}
+          className={ICON_BUTTON_DANGER}
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Session rows by day, with inline editing and confirmed deletion (3.4, 3.5, 4.10). */
 export function SessionList({
   sessions,
+  minutesOfDay,
   subjects,
   topics,
   onUpdate,
@@ -56,6 +143,8 @@ export function SessionList({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<StudySession | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const colors = subjectColors(subjects);
 
   async function confirmDelete(session: StudySession) {
     try {
@@ -75,83 +164,53 @@ export function SessionList({
         </p>
       )}
 
-      <ul className="space-y-3" aria-label="Session list">
-        {sessions.map((session) => {
-          if (editingId === session.id) {
-            return (
-              <li key={session.id}>
-                <SessionForm
-                  session={session}
-                  subjects={subjects}
-                  topics={topics}
-                  onSubmit={async (patch) => {
-                    await onUpdate(session, patch);
-                    setEditingId(null);
-                  }}
-                  onCancel={() => setEditingId(null)}
-                />
-              </li>
-            );
-          }
-
-          const startMs = Date.parse(session.startedAtUtc);
-          const start = formatTime(startMs, session.tz);
-          const end = formatTime(startMs + session.durationMin * 60_000, session.tz);
-          const names = linkedNames(session, subjects, topics);
-          const label = sessionLabel(session);
-
-          return (
-            <li key={session.id} className="rounded-xl border border-border bg-card p-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-card-foreground">
-                    {formatDay(session.dayLocal)}
-                  </p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
-                    {start} – {end}{' '}
-                    <span className="font-medium text-foreground">
-                      ({formatDuration(session.durationMin)})
-                    </span>
-                  </p>
-                  <p className="mt-1 break-words text-sm text-muted-foreground">
-                    {names.text}
-                    {names.detached && <span className={BADGE}>Detached</span>}
-                    {session.source === 'timer' && <span className={BADGE}>Timer</span>}
-                  </p>
-                  {session.note && (
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-card-foreground">
-                      {session.note}
-                    </p>
+      <div role="group" aria-label="Session list" className="space-y-5">
+        {byDay(sessions).map(([day, ofDay]) => (
+          <section key={day} aria-labelledby={`day-${day}`} className={CARD}>
+            <div className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3">
+              <h2 id={`day-${day}`} className="text-[0.9375rem] font-semibold">
+                {formatDay(day)}
+              </h2>
+              <span className="text-sm text-muted-foreground">
+                {formatMinutes(minutesOfDay.get(day) ?? 0)}
+              </span>
+            </div>
+            <ul className="divide-y divide-border">
+              {ofDay.map((session) => (
+                <li key={session.id}>
+                  {editingId === session.id ? (
+                    <SessionForm
+                      bare
+                      session={session}
+                      subjects={subjects}
+                      topics={topics}
+                      onSubmit={async (patch) => {
+                        await onUpdate(session, patch);
+                        setEditingId(null);
+                      }}
+                      onCancel={() => setEditingId(null)}
+                    />
+                  ) : (
+                    <SessionRow
+                      session={session}
+                      names={linkedNames(session, subjects, topics)}
+                      color={
+                        (session.subjectId && colors.get(session.subjectId)) ||
+                        NO_SUBJECT_COLOR
+                      }
+                      onEdit={() => setEditingId(session.id)}
+                      onDelete={() => {
+                        setDeleting(session);
+                        setDeleteError(null);
+                      }}
+                    />
                   )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    id={`edit-session-${session.id}`}
-                    onClick={() => setEditingId(session.id)}
-                    aria-label={`Edit session on ${label}`}
-                    className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-                  >
-                    <Edit2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleting(session);
-                      setDeleteError(null);
-                    }}
-                    aria-label={`Delete session on ${label}`}
-                    className="rounded p-1.5 text-muted-foreground hover:bg-danger-surface hover:text-danger focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
 
       {deleting && (
         <ConfirmDialog

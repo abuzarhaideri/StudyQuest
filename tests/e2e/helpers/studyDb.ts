@@ -83,7 +83,7 @@ export async function seedSubject(
   const subjectId = `subject-${++counter}`;
   await putRecord(page, 'subjects', { id: subjectId, name, color: null, createdAt });
   const topicIds: string[] = [];
-  for (const topic of topics) {
+  for (const [index, topic] of topics.entries()) {
     const id = `topic-${++counter}`;
     topicIds.push(id);
     await putRecord(page, 'topics', {
@@ -97,7 +97,8 @@ export async function seedSubject(
         revisionDone: false,
         pro: false,
       },
-      createdAt,
+      // One after the other, as they are when typed in.
+      createdAt: new Date(Date.parse(createdAt) + index).toISOString(),
     });
   }
   return { subjectId, topicIds };

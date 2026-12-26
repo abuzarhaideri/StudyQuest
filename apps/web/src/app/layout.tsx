@@ -1,8 +1,17 @@
 import type { Metadata, Viewport } from 'next';
+import localFont from 'next/font/local';
 import '@/styles/globals.css';
 import { AppShell } from '@/components/layout/AppShell';
 import { THEME_SCRIPT } from '@/features/settings/theme/themeScript';
 import { Providers } from './providers';
+
+/** Served from this site, so it works offline and no font service sees the visitor. */
+const hankenGrotesk = localFont({
+  src: '../fonts/hanken-grotesk-latin-wght-normal.woff2',
+  weight: '100 900',
+  variable: '--font-sans',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'StudyQuest',
@@ -33,7 +42,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     // The theme script changes <html> before React hydrates it.
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={hankenGrotesk.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

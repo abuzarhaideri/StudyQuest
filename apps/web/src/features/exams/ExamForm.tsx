@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
 import { BusyButton } from '@/components/ui/BusyButton';
 import { buttonClass } from '@/components/ui/buttonStyles';
+import { CARD } from '@/components/ui/Card';
+import { FIELD, FIELD_ERROR, FIELD_LABEL } from '@/components/ui/fieldStyles';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { addDays } from '@studyquest/shared';
 import { isValidDayKey, todayLocal } from '@/lib/db/dayKey';
@@ -101,22 +102,10 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
     <form
       onSubmit={handleSubmit}
       aria-label={isEditing ? 'Edit exam' : 'Add exam'}
-      className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4"
+      className={`space-y-4 p-5 ${CARD}`}
       noValidate
     >
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold text-foreground">
-          {isEditing ? 'Edit Exam' : 'New Exam'}
-        </h2>
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label="Cancel"
-          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+      <h2 className="text-lg font-semibold">{isEditing ? 'Edit exam' : 'New exam'}</h2>
 
       {errors.form && (
         <p role="alert" className="text-sm text-danger">
@@ -124,9 +113,8 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
         </p>
       )}
 
-      {/* Title */}
-      <div className="space-y-1">
-        <label htmlFor="exam-title" className="block text-sm font-medium text-foreground">
+      <div className="min-w-0">
+        <label htmlFor="exam-title" className={FIELD_LABEL}>
           Exam name{' '}
           <span aria-hidden="true" className="text-danger">
             *
@@ -142,70 +130,66 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
           aria-required="true"
           aria-invalid={!!errors.title}
           aria-describedby={errors.title ? 'exam-title-error' : undefined}
-          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          className={FIELD}
         />
         {errors.title && (
-          <p id="exam-title-error" role="alert" className="text-xs text-danger">
+          <p id="exam-title-error" role="alert" className={FIELD_ERROR}>
             {errors.title}
           </p>
         )}
       </div>
 
-      {/* Date */}
-      <div className="space-y-1">
-        <label htmlFor="exam-date" className="block text-sm font-medium text-foreground">
-          Exam date{' '}
-          <span aria-hidden="true" className="text-danger">
-            *
-          </span>
-        </label>
-        <input
-          id="exam-date"
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          min={isEditing ? undefined : addDays(todayLocal(), 1)}
-          aria-required="true"
-          aria-invalid={!!errors.date}
-          aria-describedby={errors.date ? 'exam-date-error' : undefined}
-          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        {errors.date && (
-          <p id="exam-date-error" role="alert" className="text-xs text-danger">
-            {errors.date}
-          </p>
-        )}
-      </div>
-
-      {/* Subject */}
-      <div className="space-y-1">
-        <label
-          htmlFor="exam-subject"
-          className="block text-sm font-medium text-foreground"
-        >
-          Subject <span className="text-muted-foreground font-normal">(optional)</span>
-        </label>
-        <select
-          id="exam-subject"
-          value={subjectId}
-          onChange={(e) => setSubjectId(e.target.value)}
-          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-        >
-          <option value="">No subject</option>
-          {initialSubject === DETACHED && (
-            <option value={DETACHED}>{exam?.subjectNameSnapshot} (deleted)</option>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="min-w-0">
+          <label htmlFor="exam-date" className={FIELD_LABEL}>
+            Exam date{' '}
+            <span aria-hidden="true" className="text-danger">
+              *
+            </span>
+          </label>
+          <input
+            id="exam-date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            min={isEditing ? undefined : addDays(todayLocal(), 1)}
+            aria-required="true"
+            aria-invalid={!!errors.date}
+            aria-describedby={errors.date ? 'exam-date-error' : undefined}
+            className={FIELD}
+          />
+          {errors.date && (
+            <p id="exam-date-error" role="alert" className={FIELD_ERROR}>
+              {errors.date}
+            </p>
           )}
-          {subjects.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+        </div>
+
+        <div className="min-w-0">
+          <label htmlFor="exam-subject" className={FIELD_LABEL}>
+            Subject <span className="text-muted-foreground font-normal">(optional)</span>
+          </label>
+          <select
+            id="exam-subject"
+            value={subjectId}
+            onChange={(e) => setSubjectId(e.target.value)}
+            className={FIELD}
+          >
+            <option value="">No subject</option>
+            {initialSubject === DETACHED && (
+              <option value={DETACHED}>{exam?.subjectNameSnapshot} (deleted)</option>
+            )}
+            {subjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* Notes */}
-      <div className="space-y-1">
-        <label htmlFor="exam-notes" className="block text-sm font-medium text-foreground">
+      <div className="min-w-0">
+        <label htmlFor="exam-notes" className={FIELD_LABEL}>
           Notes <span className="text-muted-foreground font-normal">(optional)</span>
         </label>
         <textarea
@@ -214,18 +198,17 @@ export function ExamForm({ exam, subjects, onSubmit, onCancel }: ExamFormProps) 
           onChange={(e) => setNote(e.target.value)}
           rows={3}
           placeholder="Topics to revise, location, etc."
-          className="w-full rounded-lg border border-input-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+          className={FIELD}
         />
       </div>
 
-      {/* Actions */}
-      <div className="flex gap-2 justify-end">
-        <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
-          Cancel
-        </button>
+      <div className="flex flex-wrap gap-2">
         <BusyButton type="submit" busy={submitting}>
           {isEditing ? 'Save changes' : 'Add exam'}
         </BusyButton>
+        <button type="button" onClick={onCancel} className={buttonClass('secondary')}>
+          Cancel
+        </button>
       </div>
     </form>
   );

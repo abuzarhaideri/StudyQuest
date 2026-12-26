@@ -1,6 +1,6 @@
 # Development Status — StudyQuest
 
-**As of 2026-12-26: phases 1 to 8 are built and tested locally. Nothing is deployed.** The current results are in the [last section](#phases-5-to-8-and-the-move-to-free-hosting); the sections before it are the record of earlier phases and describe files as they were then.
+**As of 2026-12-27: phases 1 to 8 are built and tested locally. Nothing is deployed.** The current results are in the [last section](#indigo-look-new-screens-and-a-demo); the sections before it are the record of earlier phases and describe files as they were then.
 
 ## Phase 1 — Foundation
 
@@ -371,4 +371,127 @@ No Cloudflare resources created or deployed. No D1 migrations added.
 
 ### Not tested
 
-Safari and Firefox, real phones, high-contrast mode, and anything on Cloudflare's own servers. The changes for free hosting were reviewed by their author only.
+Safari and Firefox, real phones, high-contrast mode, and anything on Cloudflare's own servers. The changes for free hosting got their independent review later, with the redesign below.
+
+## Redesign, monthly hours and profile
+
+### What was built
+
+- **New design**, dark by default: Home is a table of all topics with their checkpoints, study time and last day; a subject page opens a topic beside the list; the timer page shows only the countdown while it runs; analytics start with a grid of the year. All earlier features are still there.
+- **Monthly study hours** on every leaderboard, for the current UTC month. The server adds up the daily totals it already had, so no new table and no new upload was needed. A new account sends older days in steps, so its month is complete within three days.
+- **Profile page** with all study time to date, days studied, streaks and XP. It is calculated on the device and works offline and without an account. Badges are planned for a later version and are not started.
+
+### Independent review
+
+Three AI reviewers that had not written the code checked the server change, the redesign and the free-hosting changes (password step, single Worker, backup restore). Three others tried to refute their findings. Seven problems were confirmed, two of medium and five of low severity, and all are fixed:
+
+- The skip link replaced the subject or topic kept in the address, so the page lost it.
+- The subject page did not follow a finished timer, another tab or midnight, and a second tab could undo a checkpoint.
+- Messages about one topic stayed when another was opened; switching subjects lost the keyboard focus; opening the same topic twice added steps to the browser history.
+- Home no longer showed total XP and the minutes of the last seven days.
+- A damaged session length in a backup could fill years with study time. Sessions longer than 48 hours now count as damaged.
+
+One more reviewer read these fixes and found four rare timing problems. Those are fixed too, but nobody has reviewed that last change; only the tests cover it.
+
+### Results on 2026-12-26
+
+| Check                         | Command                | Result                |
+| ----------------------------- | ---------------------- | --------------------- |
+| Lint                          | `npm run lint`         | pass                  |
+| Types, all packages and tests | `npm run typecheck`    | pass                  |
+| Formatting                    | `npm run format:check` | pass                  |
+| Unit and integration tests    | `npx vitest run`       | 767 of 767            |
+| Browser tests (Chromium)      | `npm run test:e2e`     | 182 of 182            |
+| Production build              | `npm run build`        | pass, 16 static pages |
+| Known vulnerabilities         | `npm audit --omit=dev` | 0                     |
+
+The open points and the untested environments listed in the section above are unchanged.
+
+## New look in the StudyDesk style
+
+The owner chose another design as the model, so the look described in the section above is replaced. Monthly hours and the profile page stay as they are, and the server was not changed.
+
+### What was built
+
+- **Layout**: a sidebar on the left from 1024 pixels, with the pages in two groups, the streak, an open timer and the account. Phones and tablets keep the bottom bar.
+- **Look**: a calm green palette in dark and light, everything on cards, one set of buttons, one kind of form on every page.
+- **Home**: the days left to the next exam as headline, the six hours as four blocks of 90 minutes, a suggestion what to study next, the last seven days, all topics, and the month.
+- **Other pages**: sessions grouped by day with the study time of the day, exams with the days left, subjects with their progress, a topic open beside its list on wide windows.
+
+Blocks and suggestions are calculated on the device (`studyBlocks.ts` and `studyNext.ts` in `apps/web/src/lib/calculations/`). Nothing new is sent to the server.
+
+### Left out of the design
+
+These parts of the model need a decision first: a choice of exam (JEE, NEET, CUET), mock test scores, rest days (they change the streak rule on the server), due dates for revision. "Studying now" and rankings by exam would send private data to the server, which the privacy rule forbids.
+
+### Independent review
+
+Three AI reviewers that had not written the code checked correctness, accessibility and the look, and three others tried to refute what they found. 27 of 28 findings were confirmed, none of high severity, and all are fixed. The most important:
+
+- An open topic did not stay in view beside a long list.
+- Study time of a day on the sessions page counted time after midnight for the wrong day.
+- Large text in the browser settings made Home and the subject page overflow.
+- Home offered to start a block while a timer was already open.
+- Contrast themes hid the keyboard focus on some choices and the progress bars.
+
+One more reviewer read the fixes and found three smaller problems, among them that long notes hid the buttons of an open topic. Those are fixed too; only the tests cover that last change.
+
+### Results on 2026-12-26
+
+| Check                         | Command                | Result                |
+| ----------------------------- | ---------------------- | --------------------- |
+| Lint                          | `npm run lint`         | pass                  |
+| Types, all packages and tests | `npm run typecheck`    | pass                  |
+| Formatting                    | `npm run format:check` | pass                  |
+| Unit and integration tests    | `npx vitest run`       | 780 of 780            |
+| Browser tests (Chromium)      | `npm run test:e2e`     | 190 of 190            |
+| Production build              | `npm run build`        | pass, 16 static pages |
+| Known vulnerabilities         | `npm audit --omit=dev` | 0                     |
+
+Safari, Firefox, real phones and a real screen reader are still untested, and nothing is deployed.
+
+## Indigo look, new screens and a demo
+
+The owner did not like the green, so the look of the section above is replaced once more: near-black with thin borders and one indigo colour, after Linear. The layout, the sidebar and the server stay as they were.
+
+### What was built
+
+- **Home**: the topics are a checklist by subject, ticked in place, also on phones. Filters show what is left to revise, not started or finished. The filter stays when a topic is opened and closed again.
+- **Subject page**: the topics as a path in the order they were added, with the next one marked and a button to study it.
+- **Focus**: while a timer runs, only the topic, the time and Pause are on the screen, with Cancel and the way back small below.
+- **Analytics**: the past year first, then the hours by subject, then the days and weeks.
+- **Friends**: in the order of their study time this month, with their streak.
+- **Demo**: `npm run demo` serves the finished build with the data of a fictional student on http://localhost:8790/demo.html. It is in `scripts/demo/`, uses a temporary database and browser storage of its own, and is not part of the site.
+
+New calculations are in `topicPath.ts` and `friends.ts` in `apps/web/src/lib/calculations/`. Nothing new is sent to the server: the hours of friends come from the leaderboard that was there before.
+
+### Left out of the ideas
+
+"Studying now" and a ranking within the same exam would send private data to the server, which the privacy rule forbids. Friends are ranked by month and not by week, because the server has monthly hours.
+
+### Independent review
+
+Four AI reviewers that had not written the code checked correctness, the look, accessibility and the demo, and four others tried to refute what they found. 34 of 37 findings were confirmed, and all are fixed. The most important:
+
+- Phones showed the checkpoints on Home but could not tick them there.
+- The revision filter was lost after opening a topic and going back.
+- On small phones the navigation bar covered the Start button of the focus timer.
+- After a topic was added, the first tick moved the list, so that a second tick could hit another topic.
+- The friends page waited for the leaderboard, and lost the hours without a word when that failed.
+- The demo could erase real data if someone started it on the port of the real app. It now refuses those ports.
+
+Two more reviewers read the fixes and found eight smaller problems, which are fixed too. No reviewer has read those last changes. Tests cover some of them; the demo was started and stopped by hand at nine moments, and opened in three tabs at once.
+
+### Results on 2026-12-27
+
+| Check                      | Command                | Result                |
+| -------------------------- | ---------------------- | --------------------- |
+| Lint                       | `npm run lint`         | pass                  |
+| Types, with the demo       | `npm run typecheck`    | pass                  |
+| Formatting                 | `npm run format:check` | pass                  |
+| Unit and integration tests | `npx vitest run`       | 794 of 794            |
+| Browser tests (Chromium)   | `npm run test:e2e`     | 201 of 201            |
+| Production build           | `npm run build`        | pass, 16 static pages |
+| Known vulnerabilities      | `npm audit --omit=dev` | 0                     |
+
+No page is wider than the window at seven widths from 320 to 1440 pixels with 20 and 24 pixel browser text. Safari, Firefox, real phones and a real screen reader are still untested, and nothing is deployed.

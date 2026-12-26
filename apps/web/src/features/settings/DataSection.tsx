@@ -71,7 +71,7 @@ function ExportSection() {
       title="Export your data"
       description="The CSV file has your sessions, daily totals and exams, for any spreadsheet app. The full backup is a JSON file that also has topics, notes and checkpoints. Only the full backup can be restored later, here or on another device. Both files are created on this device."
     >
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         <BusyButton variant="secondary" busy={busy} onClick={() => void run(exportCsv)}>
           <Download className="h-4 w-4" aria-hidden="true" />
           Export data (CSV)
@@ -142,7 +142,7 @@ function DeleteSection() {
   }
 
   const checkboxClass =
-    'mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-primary)] focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-card';
+    'mt-0.5 h-5 w-5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-card';
 
   return (
     <SettingsSection
@@ -206,7 +206,7 @@ function DeleteSection() {
           setConfirming(true);
         }}
         disabled={nothingSelected}
-        className={`${buttonClass('danger')} mt-3`}
+        className={`${buttonClass('warning')} mt-3`}
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
         Delete selected data

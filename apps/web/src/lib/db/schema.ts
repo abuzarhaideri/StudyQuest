@@ -111,7 +111,7 @@ export interface Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   id: 'prefs',
-  theme: 'system',
+  theme: 'dark',
   defaultTimerMin: 30,
   timezoneOverride: null,
 };

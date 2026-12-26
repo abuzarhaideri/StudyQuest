@@ -22,7 +22,9 @@ interface Stored {
 const addForm = (page: Page) => page.getByRole('form', { name: 'Add session' });
 const editForm = (page: Page) => page.getByRole('form', { name: 'Edit session' });
 const rows = (page: Page) =>
-  page.getByRole('list', { name: 'Session list' }).getByRole('listitem');
+  page.getByRole('group', { name: 'Session list' }).getByRole('listitem');
+const days = (page: Page) =>
+  page.getByRole('group', { name: 'Session list' }).getByRole('heading');
 const stored = (page: Page) => readStore<Stored>(page, 'sessions');
 
 test.beforeEach(async ({ page }) => {
@@ -66,8 +68,8 @@ test('creates, edits and deletes a session with subject, topic and note', async 
   await submitAdd(page);
 
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText('Tue, Jun 11, 2024');
-  await expect(rows(page)).toContainText('(1h)');
+  await expect(days(page)).toHaveText('Tue, Jun 11, 2024');
+  await expect(rows(page)).toContainText(' 1h');
   await expect(rows(page)).toContainText('Maths · Algebra');
   await expect(rows(page)).toContainText('Exercises 1 to 5');
   expect((await stored(page))[0]).toMatchObject({
@@ -87,7 +89,7 @@ test('creates, edits and deletes a session with subject, topic and note', async 
   await edit.getByLabel('Topic').selectOption('Optics');
   await edit.getByLabel('Notes').fill('Lenses');
   await edit.getByRole('button', { name: 'Save changes' }).click();
-  await expect(rows(page)).toContainText('(2h)');
+  await expect(rows(page)).toContainText(' 2h');
   await expect(rows(page)).toContainText('Physics · Optics');
   await expect(rows(page)).toContainText('Lenses');
   await expect(rows(page)).not.toContainText('Exercises');
@@ -139,7 +141,7 @@ test('accepts a session across midnight and says so before saving', async ({ pag
   await expect(addForm(page)).toContainText('Duration: 1h 15m.');
   await expect(addForm(page)).toContainText('Ends the next day, Tue, Jun 11, 2024.');
   await submitAdd(page);
-  await expect(rows(page)).toContainText('Mon, Jun 10, 2024');
+  await expect(days(page)).toContainText('Mon, Jun 10, 2024');
   expect((await stored(page))[0]).toMatchObject({
     startedAtUtc: '2024-06-10T23:30:00.000Z',
     durationMin: 75,
@@ -184,7 +186,7 @@ test('filters by date range and subject', async ({ page }) => {
   }
   await page.reload();
   await expect(rows(page)).toHaveCount(4);
-  await expect(rows(page).first()).toContainText('Jun 9');
+  await expect(days(page).first()).toContainText('Jun 9');
 
   await page.getByLabel('From', { exact: true }).fill('2024-06-05');
   await expect(rows(page)).toHaveCount(3);
@@ -192,7 +194,7 @@ test('filters by date range and subject', async ({ page }) => {
   await expect(rows(page)).toHaveCount(2);
   await page.getByLabel('Filter by subject').selectOption('Maths');
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText('Jun 5');
+  await expect(days(page)).toContainText('Jun 5');
 
   await page.getByLabel('To', { exact: true }).fill('2024-06-04');
   await expect(
@@ -389,7 +391,7 @@ test('fields and focused buttons stand out from the page', async ({ page }) => {
   const fields = page.locator('main').locator('input, select, textarea');
   await expect(fields).toHaveCount(9);
   for (const field of await fields.all()) {
-    await expect(field).toHaveCSS('border-top-color', /100,? 116,? 139|0\.392\d* 0\.454/);
+    await expect(field).toHaveCSS('border-top-color', /104,? 108,? 116|0\.407\d* 0\.423/);
   }
 });
 
@@ -425,8 +427,8 @@ test.describe('in a browser that is not set to English', () => {
 
   test('dates are English and times follow the 24-hour clock', async ({ page }) => {
     await seedTwoSessions(page);
-    await expect(rows(page).first()).toContainText('Tue, Jun 11, 2024');
-    await expect(rows(page).first()).toContainText(/08:00 – 09:00 \(1h\)/);
+    await expect(days(page).first()).toContainText('Tue, Jun 11, 2024');
+    await expect(rows(page).first()).toContainText(/08:00 – 09:00 1h/);
     await openAddForm(page);
     await fillTimes(page, '2024-06-11', '08:30', '10:00');
     await submitAdd(page);
@@ -434,4 +436,25 @@ test.describe('in a browser that is not set to English', () => {
       'Tue, Jun 11, 2024, 08:00 to 09:00 (no subject)',
     );
   });
+});
+
+test('days show the same study time as the rest of the app', async ({ page }) => {
+  const { subjectId } = await seedSubject(page, 'Biology');
+  for (const record of [
+    { startedAtUtc: '2024-06-11T10:00:00.000Z', durationMin: 300, subjectId },
+    { startedAtUtc: '2024-06-11T23:00:00.000Z', durationMin: 120 },
+    { startedAtUtc: '2024-06-12T09:00:00.000Z', durationMin: 60, subjectId },
+  ]) {
+    await putRecord(page, 'sessions', sessionRecord(record));
+  }
+  await page.reload();
+  const card = (day: string) => page.getByRole('region', { name: day });
+  // One hour of the late session is after midnight.
+  await expect(card('Tue, Jun 11, 2024')).toContainText(/^Tue, Jun 11, 20246h/);
+  await expect(card('Wed, Jun 12, 2024')).toContainText(/^Wed, Jun 12, 20242h/);
+  await expect(rows(page).filter({ hasText: 'next day' })).toHaveCount(1);
+
+  await page.getByLabel('Filter by subject').selectOption('Biology');
+  await expect(card('Tue, Jun 11, 2024')).toContainText(/^Tue, Jun 11, 20245h/);
+  await expect(card('Wed, Jun 12, 2024')).toContainText(/^Wed, Jun 12, 20241h/);
 });

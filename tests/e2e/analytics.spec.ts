@@ -8,6 +8,7 @@ import {
   TIMEZONE,
   exam,
   openWith,
+  preferences,
   session,
   subject,
   topic,
@@ -42,9 +43,11 @@ const DATA: StudyRecords = {
 };
 
 function card(page: Page, title: string) {
+  // The last match is the innermost one.
   return page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { level: 2, name: title }) });
+    .filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) })
+    .last();
 }
 
 async function tableRows(page: Page, title: string): Promise<string[]> {
@@ -61,8 +64,10 @@ test('is reachable from the navigation and explains missing data', async ({ page
   await expect(page).toHaveTitle(/analytics.*studyquest/i);
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'No study time: last 30 days' }),
+    page.getByRole('heading', { name: 'No study time yet', exact: true }),
   ).toBeVisible();
+  // No range has anything to show.
+  await expect(page.getByRole('group', { name: 'Date range' })).toHaveCount(0);
   await expect(page.getByRole('img', { name: /study time/i })).toHaveCount(0);
 });
 
@@ -70,18 +75,18 @@ test('shows days, weeks and subjects of the range, with empty days as zero', asy
   page,
 }) => {
   await openWith(page, '/analytics', DATA);
-  await page.getByRole('button', { name: '7d' }).click();
-  await expect(page.getByRole('button', { name: '7d' })).toHaveAttribute(
+  await page.getByRole('button', { name: '7 days' }).press('Enter');
+  await expect(page.getByRole('button', { name: '7 days' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   // A gap between the selected button and its focus ring of the same colour.
-  await expect(page.getByRole('button', { name: '7d' })).toHaveCSS(
+  await expect(page.getByRole('button', { name: '7 days' })).toHaveCSS(
     'box-shadow',
     /0px 0px 0px 2px.*0px 0px 0px 4px/,
   );
 
-  const daily = await tableRows(page, 'Study time per day, last 7 days');
+  const daily = await tableRows(page, 'Per day');
   expect(daily.map((row) => row.replace(/\s+/g, ' '))).toEqual([
     'Thu, Mar 5, 2026 1h No',
     'Fri, Mar 6, 2026 0m No',
@@ -91,7 +96,7 @@ test('shows days, weeks and subjects of the range, with empty days as zero', asy
     'Tue, Mar 10, 2026 6h 40m Yes',
     'Wed, Mar 11, 2026 0m No',
   ]);
-  const weekly = await tableRows(page, 'Study time per week, last 7 days');
+  const weekly = await tableRows(page, 'Per week');
   expect(weekly.map((row) => row.replace(/\s+/g, ' '))).toEqual([
     'Mar 2, 2026 2h 15m',
     'Mar 9, 2026 6h 40m',
@@ -103,7 +108,21 @@ test('shows days, weeks and subjects of the range, with empty days as zero', asy
     /^Latin\s*\(deleted subject\)45m$/,
     /^Greek\s*\(deleted subject\)30m$/,
   ]);
+  await expect(page.getByRole('heading', { name: '8h 55m, last 7 days' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Days to review' })).toHaveCount(0);
+});
+
+test('shows the past year at a glance, starting with now on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openWith(page, '/analytics', DATA);
+  await expect(page.getByText('2 goal days')).toBeVisible();
+  const year = page.getByRole('region', { name: 'Study days of the past year' });
+  await expect(
+    year.getByRole('img', { name: /goal reached on 2 days, 24h 25m in total/ }),
+  ).toBeVisible();
+  await expect(year.getByText('Mar', { exact: true }).last()).toBeInViewport();
 });
 
 test('labels the bars of long ranges with their own dates', async ({ page }) => {
@@ -116,8 +135,8 @@ test('labels the bars of long ranges with their own dates', async ({ page }) => 
 
 test('longer ranges bring in older days and flag impossible ones', async ({ page }) => {
   await openWith(page, '/analytics', DATA);
-  await page.getByRole('button', { name: 'All' }).click();
-  const daily = await tableRows(page, 'Study time per day, all time');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  const daily = await tableRows(page, 'Per day');
   expect(daily).toHaveLength(51); // January 20 to March 11
   expect(daily[0]).toMatch(/Jan 20, 2026\s+15h\s+Yes/);
   await expect(card(page, 'Days to review')).toContainText('Jan 20, 2026: 30h recorded');
@@ -141,7 +160,7 @@ test('shows the checkpoints of every topic, whatever the range', async ({ page }
 
 test('exports everything as CSV without any network request', async ({ page }) => {
   await openWith(page, '/analytics', DATA);
-  await expect(card(page, 'Study time per day, last 30 days')).toBeVisible();
+  await expect(card(page, 'Per day')).toBeVisible();
   // Production builds prefetch the pages behind visible links; let that finish.
   await page.waitForLoadState('networkidle');
   await page.context().setOffline(true);
@@ -182,11 +201,11 @@ test('exports everything as CSV without any network request', async ({ page }) =
   expect(records.some((r) => r.note === '=SUM(A1), "quoted"')).toBe(true);
 });
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`is accessible and fits a phone in the ${colorScheme} theme`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
+for (const theme of ['light', 'dark'] as const) {
+  test(`is accessible and fits a phone in the ${theme} theme`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await openWith(page, '/analytics', DATA);
+    await openWith(page, '/analytics', { ...DATA, preferences: preferences(theme) });
+    await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
     await expect(
       page.getByRole('img', { name: /per day, last 30 days\. Total .*highest 6h 40m/ }),
     ).toBeVisible();
@@ -197,3 +216,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(violations).toEqual([]);
   });
 }
+
+test('an empty range is not the same as no data at all', async ({ page }) => {
+  await openWith(page, '/analytics', {
+    sessions: [session('2025-12-01T14:00:00Z', 60)],
+  });
+  await expect(
+    page.getByRole('heading', { name: 'No study time in the last 30 days' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(card(page, 'By subject')).toContainText('1h');
+});
+
+test('checkpoints are a compact list on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openWith(page, '/analytics', { subjects: DATA.subjects, topics: DATA.topics });
+  const maths = page.getByRole('region', { name: /^Maths/ });
+  await expect(maths.getByRole('table')).toHaveCount(0);
+  await expect(maths.getByRole('listitem').filter({ hasText: 'Algebra' })).toContainText(
+    '2 of 4 checkpoints done',
+  );
+});
