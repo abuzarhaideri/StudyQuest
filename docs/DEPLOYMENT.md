@@ -1,6 +1,6 @@
 # Deployment
 
-StudyQuest runs on Cloudflare as one Worker with one D1 database, on the free plan. **Nothing has been deployed yet.** The steps marked ☁ need a Cloudflare account and have not been run; everything else was tried locally on 2026-12-25.
+StudyQuest runs on Cloudflare as one Worker with one D1 database, on the free plan. **It has been online since 2026-12-27 at https://studyquest.letsstudy.workers.dev**, in a Cloudflare account that is used for nothing else. The steps marked ☁ need that account.
 
 | Part     | Runs as                                         | Configuration              |
 | -------- | ----------------------------------------------- | -------------------------- |
@@ -12,17 +12,19 @@ StudyQuest runs on Cloudflare as one Worker with one D1 database, on the free pl
 
 Nothing, as long as the account stays on the **Workers Free** plan. When a limit is reached, requests fail until it resets; there is no bill. Do not choose the paid plan, and do not add a payment method. According to Cloudflare's product page none is needed. If the sign-up asks for a card anyway, stop there.
 
-| Free limit                          | What it means here                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 10 ms CPU time per API request      | Measured locally: 2 to 5 ms, including the local database, with 2,000 users and a history of 1,000 days             |
-| 100,000 API requests per day        | Pages and other files do not count. Above it, accounts and leaderboards stop until midnight UTC; studying continues |
-| 5 million rows read per day (D1)    | A leaderboard view reads one row per user, plus up to 31 for each user on the page                                  |
-| 100,000 rows written per day (D1)   | Sending one day's total writes a handful of rows                                                                    |
-| 500 MB per database, 7 days of undo | Far more than daily totals need                                                                                     |
+| Free limit                          | What it means here                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 10 ms CPU time per API request      | Measured online with an almost empty database: 1 ms in the middle, 7 ms at most, for registering and for sending a day's total. Locally 2 to 5 ms with 2,000 users |
+| 100,000 API requests per day        | Pages and other files do not count. Above it, accounts and leaderboards stop until midnight UTC; studying continues                                                |
+| 5 million rows read per day (D1)    | A leaderboard view reads one row per user, plus up to 31 for each user on the page                                                                                 |
+| 100,000 rows written per day (D1)   | Sending one day's total writes a handful of rows                                                                                                                   |
+| 500 MB per database, 7 days of undo | Far more than daily totals need                                                                                                                                    |
 
 The limits are from Cloudflare's documentation as of December 2026. Cloudflare can change or end free services. Two things soften that: users can move their study data with a backup, and the site is plain files plus a small API.
 
 ## First deployment
+
+Done on 2026-12-27; kept for a preview or a new start. The keys were set with the first upload (`npx wrangler deploy --secrets-file <file outside the project>`), so there was no time without them. A new `workers.dev` name needs a few minutes until its certificate works.
 
 Run everything in `apps/api`, after `npm install` in the project folder.
 
@@ -70,10 +72,11 @@ Run everything in `apps/api`, after `npm install` in the project folder.
    - Install the app, go offline, and open the dashboard.
    - Sign in on the oldest phone you can find. The password step runs on the phone and has only been timed on a fast laptop.
    - In the Cloudflare dashboard, look at the Worker's CPU time. It should stay well below 10 ms.
-   - Send more than ten wrong sign-ins within a minute. The answer must become 429, which shows that the rate limits work on the free plan. Cloudflare's documentation does not say so explicitly.
+   - Send more than ten wrong sign-ins within a minute. The answer must become 429, which shows that the rate limits work on the free plan. (It did on 2026-12-27, at the eleventh.)
 
 ## Later deployments
 
+- Check with `npx wrangler whoami` that you are signed in to the StudyQuest account. `account_id` in `wrangler.toml` prevents a deployment to another one.
 - Run all checks from the [README](../README.md#check-your-changes) first.
 - Order: migrations, then the web build, then `wrangler deploy`. Add new migration files; never change one that was applied.
 - `wrangler deploy` uploads whatever is in `apps/web/out`. Always build right before it.

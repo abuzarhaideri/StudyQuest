@@ -2,6 +2,9 @@
 # code answers the API routes only.
 name = "studyquest"
 main = "src/index.ts"
+# The account that is only for StudyQuest, so that a sign-in to another one cannot deploy it
+# there. Not a secret, like the database_id below.
+account_id = "f5077f2dcdb6c328638b880d0562f369"
 compatibility_date = "2025-09-01"
 # node:crypto is used for hashes and random tokens.
 compatibility_flags = ["nodejs_compat"]
@@ -21,7 +24,7 @@ ENVIRONMENT = "production"
 [[d1_databases]]
 binding = "DB"
 database_name = "studyquest"
-database_id = "placeholder-replace-at-deploy"
+database_id = "97d3de86-8fc9-4c04-b298-e034495ce932"
 migrations_dir = "../../database/migrations"
 
 # Counters are per namespace_id, which must be unique within the Cloudflare account.

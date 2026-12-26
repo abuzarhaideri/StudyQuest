@@ -1,6 +1,6 @@
 # Development Status — StudyQuest
 
-**As of 2026-12-27: phases 1 to 8 are built and tested locally. Nothing is deployed.** The current results are in the [last section](#checks-before-the-first-deployment); the sections before it are the record of earlier phases and describe files as they were then.
+**As of 2026-12-27: phases 1 to 8 are built and tested, and the site is online at https://studyquest.letsstudy.workers.dev.** The current results are in the [last section](#checks-before-the-first-deployment); the sections before it are the record of earlier phases and describe files as they were then.
 
 ## Phase 1 — Foundation
 
@@ -518,4 +518,19 @@ Not changed: the global leaderboard reads one row per user, so somebody who regi
 | Unit and integration tests | `npx vitest run`       | 796 of 796 |
 | Browser tests (Chromium)   | `npm run test:e2e`     | 202 of 202 |
 
-The migrations were also applied to an empty D1 database at Cloudflare, which was deleted again. Nothing is deployed yet.
+## First deployment, 2026-12-27
+
+Version `8c3faa69` is at https://studyquest.letsstudy.workers.dev, on the free plan. How it was done is in [DEPLOYMENT.md](DEPLOYMENT.md). Checked on the live site with Chromium:
+
+| Check                                                                                                     | Result                        |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Two users register, sync, compare, become friends, share a group; one signs in again, deletes the account | pass, no private data sent    |
+| All 13 main pages load without errors, and open offline after the first visit                             | pass                          |
+| Security headers, 404 for unknown addresses, 401 without a session, 403 without a CSRF token              | pass                          |
+| Session cookie                                                                                            | `HttpOnly`, `Secure`, `Lax`   |
+| Rate limit                                                                                                | 429 from the eleventh sign-in |
+| CPU time of 51 API requests                                                                               | median 1 ms, at most 7 ms     |
+
+The test accounts were deleted afterwards. Plain `http://` is answered by Cloudflare too, but browsers never use it for `.dev` addresses; Chromium opened the site with `https`.
+
+Still untested: Safari, Firefox, a real phone (also how long signing in takes on an old one), and a real screen reader.

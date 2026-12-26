@@ -2,6 +2,8 @@
 
 A study tracker for students and their friends: sessions, a focus timer, subjects with topic checkpoints, exams, streaks, XP and leaderboards. It installs as an app and works offline.
 
+**Open it:** https://studyquest.letsstudy.workers.dev
+
 **Your study data stays on your device.** Sessions, subjects, topics, notes, exams and analytics are stored in the browser's IndexedDB and never uploaded. An account is optional. With one, only the date, timezone and total minutes of each day are sent, to work out XP, streaks and the hours of the month for the leaderboards.
 
 ## Run it locally
