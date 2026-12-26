@@ -70,6 +70,14 @@ function splitAtMidnights<S extends SessionLike>({
   return fragments;
 }
 
+/** The local day a session ended on, whether or not other sessions overlap it. */
+export function lastDayOf(session: SessionLike): string {
+  return (
+    splitAtMidnights(toInterval(session)).at(-1)?.day ??
+    localDayOf(Date.parse(session.startedAtUtc), session.tz)
+  );
+}
+
 /** All study time as non-overlapping single-day fragments, in chronological order. */
 export function studyFragments<S extends SessionLike>(
   sessions: readonly S[],

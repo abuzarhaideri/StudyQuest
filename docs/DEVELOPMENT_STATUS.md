@@ -1,6 +1,6 @@
 # Development Status — StudyQuest
 
-**As of 2026-12-27: phases 1 to 8 are built and tested locally. Nothing is deployed.** The current results are in the [last section](#indigo-look-new-screens-and-a-demo); the sections before it are the record of earlier phases and describe files as they were then.
+**As of 2026-12-27: phases 1 to 8 are built and tested locally. Nothing is deployed.** The current results are in the [last section](#checks-before-the-first-deployment); the sections before it are the record of earlier phases and describe files as they were then.
 
 ## Phase 1 — Foundation
 
@@ -495,3 +495,27 @@ Two more reviewers read the fixes and found eight smaller problems, which are fi
 | Known vulnerabilities      | `npm audit --omit=dev` | 0                     |
 
 No page is wider than the window at seven widths from 320 to 1440 pixels with 20 and 24 pixel browser text. Safari, Firefox, real phones and a real screen reader are still untested, and nothing is deployed.
+
+## Checks before the first deployment
+
+Three AI reviewers looked at the public API, at how the site runs on Cloudflare and at the newest screens, and three others tried to refute their findings. All findings were confirmed, and none would have stopped a release. Fixed:
+
+- A file that is missing during a later deployment was answered with a 404 that browsers may keep for a year. The rule in `_headers` that caused it is gone, and the service worker checks its files with the server when it installs.
+- Every sign-in read all rows of `auth_sessions`. Migration `0006` adds the missing index.
+- Text typed into the form of a topic was lost when another topic was opened. It is kept until it is saved or cancelled, or the page is reloaded.
+- A topic whose only session lies within a longer one was shown as never studied.
+- "Friend request sent" was shown although the other user had asked first and the friendship was already made.
+
+Not changed: the global leaderboard reads one row per user, so somebody who registers thousands of false accounts could use up the free daily allowance. Accounts and leaderboards would then stop until midnight UTC, without a bill; studying continues.
+
+### Results on 2026-12-27
+
+| Check                      | Command                | Result     |
+| -------------------------- | ---------------------- | ---------- |
+| Lint                       | `npm run lint`         | pass       |
+| Types, with the demo       | `npm run typecheck`    | pass       |
+| Formatting                 | `npm run format:check` | pass       |
+| Unit and integration tests | `npx vitest run`       | 796 of 796 |
+| Browser tests (Chromium)   | `npm run test:e2e`     | 202 of 202 |
+
+The migrations were also applied to an empty D1 database at Cloudflare, which was deleted again. Nothing is deployed yet.

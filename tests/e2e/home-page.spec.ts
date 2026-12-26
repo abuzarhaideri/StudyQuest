@@ -71,6 +71,10 @@ test('responses carry the security headers', async ({ request }) => {
   expect(headers['x-frame-options']).toBe('DENY');
   expect(headers['permissions-policy']).toContain('camera=()');
   expect((await request.get('/sw.js')).headers()['cache-control']).toBe('no-cache');
+  // A browser must not remember for long that a file of another version is missing.
+  const missing = await request.get('/_next/static/chunks/other-version.js');
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()['cache-control']).not.toContain('immutable');
 });
 
 test('a page that fails to load offers a reload instead of going blank', async ({

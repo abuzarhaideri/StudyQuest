@@ -28,6 +28,8 @@ interface TopicFormProps {
   /** Id of the button that opened the form. */
   returnFocusTo: string;
   failureMessage: string;
+  /** Called with what was typed so far, for forms that can close without a decision. */
+  onDraft?: (draft: { name: string; note: string }) => void;
   onSave: (input: TopicFormInput) => Promise<void>;
   onCancel: () => void;
 }
@@ -43,6 +45,7 @@ export function TopicForm({
   subjects,
   returnFocusTo,
   failureMessage,
+  onDraft,
   onSave,
   onCancel,
 }: TopicFormProps) {
@@ -86,7 +89,10 @@ export function TopicForm({
           id={`${id}-name`}
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            onDraft?.({ name: e.target.value, note });
+          }}
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
           autoFocus
@@ -124,7 +130,10 @@ export function TopicForm({
         <textarea
           id={`${id}-note`}
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => {
+            setNote(e.target.value);
+            onDraft?.({ name, note: e.target.value });
+          }}
           rows={2}
           className={FIELD}
         />

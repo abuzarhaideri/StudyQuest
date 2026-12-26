@@ -15,6 +15,12 @@ import { toFragment } from './topicAddress';
 const EDIT_BUTTON_ID = 'edit-topic';
 export const TOPIC_HEADING_ID = 'open-topic';
 
+/**
+ * Changes typed but neither saved nor cancelled, by topic id. Opening another topic
+ * closes the form; coming back shows it again as it was.
+ */
+const drafts = new Map<string, { name: string; note: string }>();
+
 function timeSummary({ minutes, lastDay }: TopicRow, today: string): string {
   if (lastDay === null) return 'Not studied yet';
   const day = formatRecentDay(lastDay, today);
@@ -45,7 +51,7 @@ export function TopicPanel({
   onDelete: () => void;
 }) {
   const { topic, subject } = row;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => drafts.has(topic.id));
   /** Shown at once; the stored value follows, or comes back if saving failed. */
   const [unsaved, setUnsaved] = useState<Partial<Record<CheckpointKey, boolean>>>({});
 
@@ -56,6 +62,11 @@ export function TopicPanel({
     setUnsaved((current) =>
       current[key] === done ? { ...current, [key]: undefined } : current,
     );
+  }
+
+  function closeForm() {
+    drafts.delete(topic.id);
+    setEditing(false);
   }
 
   return (
@@ -115,14 +126,15 @@ export function TopicPanel({
             level={3}
             submitLabel="Save changes"
             subjects={[subject]}
-            initial={{ name: topic.name, note: topic.note ?? '' }}
+            initial={drafts.get(topic.id) ?? { name: topic.name, note: topic.note ?? '' }}
+            onDraft={(draft) => drafts.set(topic.id, draft)}
             returnFocusTo={EDIT_BUTTON_ID}
             failureMessage="The topic could not be updated."
             onSave={async (input) => {
               await onSave(input);
-              setEditing(false);
+              closeForm();
             }}
-            onCancel={() => setEditing(false)}
+            onCancel={closeForm}
           />
         </div>
       ) : (

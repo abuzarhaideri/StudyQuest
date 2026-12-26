@@ -378,6 +378,31 @@ test('a rejected form keeps focus on its button and ties the error to the field'
   await expectRejected('Topic name', 'Genes', 'Save changes');
 });
 
+test('unsaved changes of a topic are still there after opening another one', async ({
+  page,
+}) => {
+  await page.goto('/subjects');
+  await expect(page.getByText('No subjects yet')).toBeVisible();
+  const { subjectId } = await seedSubject(page, 'Biology', ['Cells', 'Genes']);
+  await page.goto(`/subjects/detail#${subjectId}`);
+  const notes = page.getByRole('textbox', { name: 'Topic notes' });
+
+  await openTopic(page, 'Cells');
+  await button(page, 'Edit topic Cells').click();
+  await notes.fill('Half a sentence');
+  await openTopic(page, 'Genes');
+  await expect(notes).toBeHidden();
+  await openTopic(page, 'Cells');
+  await expect(notes).toHaveValue('Half a sentence');
+
+  await button(page, 'Cancel').click();
+  await openTopic(page, 'Genes');
+  await openTopic(page, 'Cells');
+  await expect(button(page, 'Edit topic Cells')).toBeVisible();
+  await button(page, 'Edit topic Cells').click();
+  await expect(notes).toHaveValue('');
+});
+
 test('form fields have visible labels and edges, also next to each other', async ({
   page,
 }) => {

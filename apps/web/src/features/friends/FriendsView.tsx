@@ -78,21 +78,33 @@ function Friends({ account }: { account: Account }) {
   const [removing, setRemoving] = useState<PublicUser | null>(null);
   const { reload } = query;
 
-  async function act(task: () => Promise<unknown>, done: string): Promise<boolean> {
+  /** `done` is read after the task, whose answer may decide what it says. */
+  async function act(
+    task: () => Promise<unknown>,
+    done: string | (() => string),
+  ): Promise<boolean> {
     setNotice(null);
     const succeeded = await action.run(task);
     // After a failure too: the other user may have acted first.
     await reload();
     void hours.reload();
-    if (succeeded) setNotice(done);
+    if (succeeded) setNotice(typeof done === 'string' ? done : done());
     return succeeded;
   }
 
+  const nowFriends = (username: string) => `You and @${username} are now friends.`;
   const accept = ({ username }: PublicUser) =>
-    act(
-      () => cloudApi.acceptFriendRequest(username),
-      `You and @${username} are now friends.`,
+    act(() => cloudApi.acceptFriendRequest(username), nowFriends(username));
+  const send = ({ username }: PublicUser) => {
+    // The other user may have asked first, which this page does not know yet.
+    let accepted = false;
+    return act(
+      async () => {
+        accepted = (await cloudApi.sendFriendRequest(username)).status === 'accepted';
+      },
+      () => (accepted ? nowFriends(username) : `Friend request sent to @${username}.`),
     );
+  };
   const removeRequest = ({ username }: PublicUser, done: string) =>
     act(() => cloudApi.removeFriendRequest(username), done);
 
@@ -236,12 +248,7 @@ function Friends({ account }: { account: Account }) {
           <FindFriend
             account={account}
             data={data}
-            onSend={({ username }) =>
-              act(
-                () => cloudApi.sendFriendRequest(username),
-                `Friend request sent to @${username}.`,
-              )
-            }
+            onSend={send}
             onAccept={accept}
             busy={action.busy}
           />

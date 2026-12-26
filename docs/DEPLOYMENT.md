@@ -35,7 +35,7 @@ Run everything in `apps/api`, after `npm install` in the project folder.
 
    Put the printed id into `database_id` in `wrangler.toml`. The id is not a secret.
 
-2. **Check the name.** The site will be at `https://<name>.<account>.workers.dev`, with `name` from `wrangler.toml`. Choose it now: study data in the browser belongs to the address, so after a change every user has to move their data with a backup. If the account has other Workers, make sure that none uses the same `namespace_id`s for `[[ratelimits]]`.
+2. **Check the name.** The site will be at `https://<name>.<account>.workers.dev`, with `name` from `wrangler.toml`. Choose it now: study data in the browser belongs to the address, so after a change every user has to move their data with a backup. The `<account>` part is shared by all Workers of an account and can only be changed for all of them at once, which breaks the addresses of the others. Look at the list of Workers in the dashboard first. StudyQuest therefore gets an account of its own. If the account has other Workers, make sure that none uses the same `namespace_id`s for `[[ratelimits]]`.
 
 3. **Create the two secrets and keep a copy of the second one.**
 

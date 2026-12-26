@@ -127,6 +127,11 @@ class MockApi {
       case 'POST /friends/requests': {
         const user = person(input.username);
         if (!user) return fail(404, 'NOT_FOUND');
+        if (this.incoming.some(({ username }) => username === user.username)) {
+          this.incoming = [];
+          this.friends.push(user);
+          return [201, { status: 'accepted', user }];
+        }
         this.outgoing.push(user);
         return [201, { status: 'pending', user }];
       }
@@ -616,6 +621,12 @@ test('finding, accepting and removing friends', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel request to @bob' }).click();
   await expect(page.getByText('Request to @bob cancelled.')).toBeVisible();
   expect(api.outgoing).toEqual([]);
+
+  // Bob asks at the same moment, which the open page does not show yet.
+  api.incoming = [BOB];
+  await result.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('You and @bob are now friends.')).toBeVisible();
+  api.friends = [];
 
   api.incoming = [BOB, { username: 'spam', displayName: 'Spam' }];
   await page.reload();

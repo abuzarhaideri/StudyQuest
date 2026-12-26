@@ -5,7 +5,7 @@ import {
   type Subject,
   type Topic,
 } from '../db/schema';
-import { studyFragments } from './dailyTotals';
+import { lastDayOf, studyFragments } from './dailyTotals';
 
 export interface TopicRow {
   topic: Topic;
@@ -13,7 +13,7 @@ export interface TopicRow {
   checkpointsDone: number;
   /** Study time linked to the topic; time shared by overlapping sessions counts once. */
   minutes: number;
-  /** Last local day the topic was studied on. */
+  /** Last local day the topic was studied on, also when another session has the time. */
   lastDay: string | null;
 }
 
@@ -34,10 +34,13 @@ export function buildTopicSheet(
   const add = (totals: Map<string, number>, id: string, ms: number) =>
     totals.set(id, (totals.get(id) ?? 0) + ms);
 
-  for (const { session, day, startMs, endMs } of studyFragments(sessions)) {
+  for (const { session, startMs, endMs } of studyFragments(sessions)) {
     if (session.subjectId) add(subjectMs, session.subjectId, endMs - startMs);
+    if (session.topicId) add(topicMs, session.topicId, endMs - startMs);
+  }
+  for (const session of sessions) {
     if (!session.topicId) continue;
-    add(topicMs, session.topicId, endMs - startMs);
+    const day = lastDayOf(session);
     if (day > (lastDays.get(session.topicId) ?? '')) lastDays.set(session.topicId, day);
   }
 

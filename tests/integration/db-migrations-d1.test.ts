@@ -355,3 +355,14 @@ describe('0004 sync projection columns on users', () => {
     });
   });
 });
+
+describe('0006 index on the expiry of sign-in sessions', () => {
+  it('lets a sign-in delete expired sessions without reading all of them', () => {
+    const plan = db
+      .prepare('EXPLAIN QUERY PLAN DELETE FROM auth_sessions WHERE expires_at <= ?')
+      .all('2026-01-01T00:00:00.000Z') as { detail: string }[];
+    expect(plan.map(({ detail }) => detail).join()).toContain(
+      'idx_auth_sessions_expires_at',
+    );
+  });
+});

@@ -69,7 +69,8 @@ self.addEventListener('fetch', (event) => {
 async function precache() {
   const cache = await caches.open(CACHE_NAME);
   await Promise.all([
-    cache.addAll(CONFIG.assets),
+    // Checked with the server, in case the browser remembers an older answer.
+    cache.addAll(CONFIG.assets.map((path) => new Request(path, { cache: 'no-cache' }))),
     cache.addAll(
       [...CONFIG.pages, ...DATA.keys()].map(
         (path) => new Request(path, { cache: 'reload' }),
